@@ -248,10 +248,18 @@ export function stopTimer(state, now = new Date(), { localDate, localTime }) {
   if (!t) return { ok: false, issues: [{ level: 'error', msg: 'No timer is running.' }] };
   const started = new Date(t.startedAt);
   const sameDay = localDate(started) === localDate(now);
+  // Times are kept to the minute, so a timer stopped inside its start minute would give
+  // end == start and fail validation. Nudge the pair into a valid one-minute window.
+  let start = localTime(started);
+  let end = sameDay ? localTime(now) : '23:59';
+  if (end <= start) {
+    if (toMinutes(start) < 1439) end = fromMinutes(toMinutes(start) + 1);
+    else start = fromMinutes(toMinutes(start) - 1);
+  }
   const draft = {
     person: t.person, projectId: t.projectId, itemKey: t.itemKey, description: t.description,
-    date: localDate(started), start: localTime(started),
-    end: sameDay ? localTime(now) : '23:59', source: 'timer', override: '',
+    date: localDate(started), start,
+    end, source: 'timer', override: '',
   };
   const overran = (now - started) / 3600000 > state.settings.timerLimitHours || !sameDay;
   audit(state, t.person, 'stop', 'timer', t.person, t, null, now);
