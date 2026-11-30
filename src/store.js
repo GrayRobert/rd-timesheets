@@ -1,0 +1,339 @@
+// State, actions, audit trail, persistence. Every action returns { ok, issues?, ... } and never throws on user error.
+import { CATEGORY_KEYS, SYSTEM_PROJECTS, DEFAULT_SETTINGS, STATUS, newId, deriveEntry } from './rules.js';
+import { validateEntry, hasErrors, entryMinutes, validateQualification, periodChecks } from './validate.js';
+import { isValidDate, monthOf, monthRange, toMinutes, fromMinutes } from './dates.js';
+
+export const SCHEMA_VERSION = 1;
+const KEY = 'rdts.state.v1';
+
+export function createState() {
+  return {
+    schemaVersion: SCHEMA_VERSION,
+    settings: { ...DEFAULT_SETTINGS },
+    people: [],
+    projects: SYSTEM_PROJECTS.map((p) => ({ ...p, billable: false, archived: false })),
+    items: [],
+    entries: [],
+    leave: [],
+    holidays: [],
+    periods: [],
+    audit: [],
+    timer: null,
+  };
+}
+
+export function migrate(raw) {
+  const s = { ...createState(), ...raw };
+  s.settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
+  for (const sp of SYSTEM_PROJECTS) if (!s.projects.some((p) => p.id === sp.id)) s.projects.push({ ...sp, billable: false, archived: false });
+  s.schemaVersion = SCHEMA_VERSION;
+  return s;
+}
+
+export function exportJSON(state) { return JSON.stringify(state, null, 2); }
+
+export function importJSON(text) {
+  let raw;
+  try { raw = JSON.parse(text); } catch { return { ok: false, error: 'That file is not valid JSON.' }; }
+  if (!raw || typeof raw !== 'object' || typeof raw.schemaVersion !== 'number') return { ok: false, error: 'This does not look like an rd-timesheets export.' };
+  if (raw.schemaVersion > SCHEMA_VERSION) return { ok: false, error: 'This export is from a newer version of the app.' };
+  for (const k of ['people', 'projects', 'items', 'entries']) if (!Array.isArray(raw[k])) return { ok: false, error: `Missing list: ${k}.` };
+  return { ok: true, state: migrate(raw) };
+}
+
+export function load(storage = globalThis.localStorage) {
+  try { const t = storage.getItem(KEY); if (t) { const r = importJSON(t); if (r.ok) return r.state; } } catch { /* ignore */ }
+  return createState();
+}
+export function save(state, storage = globalThis.localStorage) {
+  try { storage.setItem(KEY, exportJSON(state)); } catch { /* storage full or blocked */ }
+}
+
+export function audit(state, actor, action, kind, refId, before, after, now = new Date()) {
+  state.audit.push({ id: newId('au'), ts: now.toISOString(), actor: actor || 'system', action, kind, refId, before: before ?? null, after: after ?? null });
+}
+
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const nowIso = (now) => now.toISOString();
+
+// ---- people, projects, items, leave, holidays ----
+
+export function addPerson(state, { name, role = 'engineer', fte = 1 }, actor) {
+  name = (name || '').trim();
+  if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Name is required.' }] };
+  if (!['engineer', 'reviewer'].includes(role)) return { ok: false, issues: [{ level: 'error', msg: 'Role must be engineer or reviewer.' }] };
+  const p = { id: newId('p'), name, role, fte: Number(fte) || 1 };
+  state.people.push(p);
+  audit(state, actor, 'create', 'person', p.id, null, p);
+  return { ok: true, person: p };
+}
+
+export function addProject(state, { name, category }, actor) {
+  name = (name || '').trim();
+  if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Project name is required.' }] };
+  if (!CATEGORY_KEYS.includes(category)) return { ok: false, issues: [{ level: 'error', msg: 'Pick one of the five categories.' }] };
+  if (state.projects.some((p) => p.name.toLowerCase() === name.toLowerCase())) return { ok: false, issues: [{ level: 'error', msg: 'A project with that name exists.' }] };
+  const p = { id: newId('pr'), name, category, billable: category === 'rd' || category === 'nonrd', archived: false };
+  state.projects.push(p);
+  audit(state, actor, 'create', 'project', p.id, null, p);
+  return { ok: true, project: p };
+}
+
+export function addItem(state, { key, title, projectId }, actor) {
+  key = (key || '').trim(); title = (title || '').trim();
+  const issues = [];
+  if (!key) issues.push({ level: 'error', msg: 'Key is required.' });
+  if (!title) issues.push({ level: 'error', msg: 'Title is required.' });
+  if (state.items.some((i) => i.key.toLowerCase() === key.toLowerCase())) issues.push({ level: 'error', msg: `Work item ${key} already exists.` });
+  const project = state.projects.find((p) => p.id === projectId);
+  if (!project) issues.push({ level: 'error', msg: 'Pick a project.' });
+  else if (project.category !== 'rd') issues.push({ level: 'error', msg: 'Work items are only needed on R&D-eligible projects.' });
+  if (issues.length) return { ok: false, issues };
+  const item = {
+    key, title, projectId,
+    qualification: { status: STATUS.NEEDS_REVIEW, version: 0, reason: '', answers: {}, decidedBy: null, decidedAt: null, caseRef: '' },
+    proposal: null, history: [], challenges: [],
+  };
+  state.items.push(item);
+  audit(state, actor, 'create', 'item', key, null, { key, title, projectId });
+  return { ok: true, item };
+}
+
+// An engineer proposes. A reviewer decides. A reviewer's own proposal is decided directly.
+export function proposeQualification(state, key, input, person, now = new Date()) {
+  const item = state.items.find((i) => i.key === key);
+  if (!item) return { ok: false, issues: [{ level: 'error', msg: 'Unknown work item.' }] };
+  const issues = validateQualification(input);
+  if (hasErrors(issues)) return { ok: false, issues };
+  const proposal = { status: input.status, reason: (input.reason || '').trim(), answers: { ...input.answers }, by: person.id, at: nowIso(now) };
+  if (person.role === 'reviewer') return decideInternal(state, item, proposal, person, now);
+  item.proposal = proposal;
+  audit(state, person.id, 'propose', 'item', key, null, proposal, now);
+  return { ok: true, item };
+}
+
+function decideInternal(state, item, proposal, reviewer, now) {
+  const before = clone(item.qualification);
+  if (before.version > 0) item.history.push(before);
+  item.qualification = {
+    status: proposal.status, version: before.version + 1, reason: proposal.reason, answers: proposal.answers,
+    decidedBy: reviewer.id, decidedAt: nowIso(now), caseRef: before.caseRef || '',
+  };
+  item.proposal = null;
+  audit(state, reviewer.id, 'decide', 'item', item.key, before, item.qualification, now);
+  const affected = state.entries.filter((e) => e.itemKey === item.key).length;
+  return { ok: true, item, affectedEntries: affected };
+}
+
+export function reviewProposal(state, key, { approve, note }, reviewer, now = new Date()) {
+  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can approve or challenge.' }] };
+  const item = state.items.find((i) => i.key === key);
+  if (!item || !item.proposal) return { ok: false, issues: [{ level: 'error', msg: 'Nothing to review.' }] };
+  if (approve) return decideInternal(state, item, item.proposal, reviewer, now);
+  if (!(note || '').trim()) return { ok: false, issues: [{ level: 'error', msg: 'A challenge needs a note.' }] };
+  const ch = { by: reviewer.id, at: nowIso(now), note: note.trim(), proposal: item.proposal };
+  item.challenges.push(ch);
+  item.proposal = null;
+  audit(state, reviewer.id, 'challenge', 'item', key, null, ch, now);
+  return { ok: true, item };
+}
+
+export function addLeave(state, { person, date, type = 'annual leave', hours }, actor, now = new Date()) {
+  if (!state.people.some((p) => p.id === person)) return { ok: false, issues: [{ level: 'error', msg: 'Pick a person.' }] };
+  if (!isValidDate(date)) return { ok: false, issues: [{ level: 'error', msg: 'Enter a valid date.' }] };
+  if (state.leave.some((l) => l.person === person && l.date === date)) return { ok: false, issues: [{ level: 'error', msg: 'Leave is already recorded for that day.' }] };
+  const hrs = Number(hours) || state.settings.expectedHours;
+  const l = { id: newId('lv'), person, date, type, hours: hrs };
+  const period = state.periods.find((x) => x.person === person && date >= x.from && date <= x.to);
+  if (period && period.status !== 'open') return { ok: false, issues: [{ level: 'error', msg: 'That period is submitted or locked.' }] };
+  state.leave.push(l);
+  // Generate the Off entry so nobody types leave by hand.
+  const off = {
+    id: newId('e'), person, date, start: '', end: '', minutes: Math.round(hrs * 60), projectId: 'sys-leave', itemKey: '',
+    description: type, override: '', source: 'leave', leaveId: l.id, createdAt: nowIso(now), updatedAt: nowIso(now),
+  };
+  state.entries.push(off);
+  audit(state, actor, 'create', 'leave', l.id, null, l, now);
+  return { ok: true, leave: l, entry: off };
+}
+
+export function removeLeave(state, id, actor, now = new Date()) {
+  const l = state.leave.find((x) => x.id === id);
+  if (!l) return { ok: false, issues: [{ level: 'error', msg: 'Unknown leave.' }] };
+  const period = state.periods.find((x) => x.person === l.person && l.date >= x.from && l.date <= x.to);
+  if (period && period.status !== 'open') return { ok: false, issues: [{ level: 'error', msg: 'That period is submitted or locked.' }] };
+  state.leave = state.leave.filter((x) => x.id !== id);
+  const gone = state.entries.filter((e) => e.leaveId === id);
+  state.entries = state.entries.filter((e) => e.leaveId !== id);
+  audit(state, actor, 'delete', 'leave', id, { leave: l, entries: gone }, null, now);
+  return { ok: true };
+}
+
+export function addHoliday(state, { date, name }, actor) {
+  if (!isValidDate(date)) return { ok: false, issues: [{ level: 'error', msg: 'Enter a valid date.' }] };
+  if (state.holidays.some((h) => h.date === date)) return { ok: false, issues: [{ level: 'error', msg: 'That date is already a holiday.' }] };
+  const h = { date, name: (name || 'Public holiday').trim() };
+  state.holidays.push(h);
+  audit(state, actor, 'create', 'holiday', date, null, h);
+  return { ok: true };
+}
+
+export function removeHoliday(state, date, actor) {
+  const h = state.holidays.find((x) => x.date === date);
+  state.holidays = state.holidays.filter((x) => x.date !== date);
+  audit(state, actor, 'delete', 'holiday', date, h, null);
+  return { ok: true };
+}
+
+// ---- entries ----
+
+function normaliseEntry(raw) {
+  const e = { ...raw };
+  e.start = e.start || ''; e.end = e.end || '';
+  if (e.start && e.end) e.minutes = toMinutes(e.end) - toMinutes(e.start);
+  return e;
+}
+
+export function saveEntry(state, raw, actor, { today, now = new Date() } = {}) {
+  const e = normaliseEntry(raw);
+  const existing = e.id ? state.entries.find((x) => x.id === e.id) : null;
+  const issues = validateEntry(state, e, { today, exceptId: e.id });
+  if (existing) {
+    const per = state.periods.find((x) => x.person === existing.person && existing.date >= x.from && existing.date <= x.to);
+    if (per && per.status !== 'open') issues.push({ level: 'error', code: 'locked', msg: 'This period is submitted or locked.' });
+  }
+  if (hasErrors(issues)) return { ok: false, issues };
+  if (existing) {
+    const before = clone(existing);
+    Object.assign(existing, e, { updatedAt: nowIso(now) });
+    audit(state, actor, 'update', 'entry', existing.id, before, clone(existing), now);
+    return { ok: true, entry: existing, issues };
+  }
+  const entry = { ...e, id: newId('e'), source: e.source || 'manual', createdAt: nowIso(now), updatedAt: nowIso(now) };
+  state.entries.push(entry);
+  audit(state, actor, 'create', 'entry', entry.id, null, clone(entry), now);
+  return { ok: true, entry, issues };
+}
+
+export function deleteEntry(state, id, actor, now = new Date()) {
+  const e = state.entries.find((x) => x.id === id);
+  if (!e) return { ok: false, issues: [{ level: 'error', msg: 'Unknown entry.' }] };
+  const per = state.periods.find((x) => x.person === e.person && e.date >= x.from && e.date <= x.to);
+  if (per && per.status !== 'open') return { ok: false, issues: [{ level: 'error', msg: 'This period is submitted or locked.' }] };
+  if (e.leaveId) return { ok: false, issues: [{ level: 'error', msg: 'Remove the leave record instead.' }] };
+  state.entries = state.entries.filter((x) => x.id !== id);
+  audit(state, actor, 'delete', 'entry', id, clone(e), null, now);
+  return { ok: true };
+}
+
+// ---- timer ----
+
+export function startTimer(state, { person, projectId, itemKey, description }, now = new Date(), today) {
+  if (state.timer) return { ok: false, issues: [{ level: 'error', msg: 'A timer is already running.' }] };
+  if (!state.people.some((p) => p.id === person)) return { ok: false, issues: [{ level: 'error', msg: 'Pick a person.' }] };
+  if (!state.projects.some((p) => p.id === projectId)) return { ok: false, issues: [{ level: 'error', msg: 'Pick a project first.' }] };
+  state.timer = { person, projectId, itemKey: itemKey || '', description: description || '', startedAt: now.toISOString() };
+  audit(state, person, 'start', 'timer', person, null, state.timer, now);
+  return { ok: true };
+}
+
+export function timerElapsedMinutes(state, now = new Date()) {
+  if (!state.timer) return 0;
+  return Math.floor((now - new Date(state.timer.startedAt)) / 60000);
+}
+
+// Stopping never saves directly. It hands back a prefilled entry so the rules run before it is stored.
+export function stopTimer(state, now = new Date(), { localDate, localTime }) {
+  const t = state.timer;
+  if (!t) return { ok: false, issues: [{ level: 'error', msg: 'No timer is running.' }] };
+  const started = new Date(t.startedAt);
+  const sameDay = localDate(started) === localDate(now);
+  const draft = {
+    person: t.person, projectId: t.projectId, itemKey: t.itemKey, description: t.description,
+    date: localDate(started), start: localTime(started),
+    end: sameDay ? localTime(now) : '23:59', source: 'timer', override: '',
+  };
+  const overran = (now - started) / 3600000 > state.settings.timerLimitHours || !sameDay;
+  audit(state, t.person, 'stop', 'timer', t.person, t, null, now);
+  state.timer = null;
+  return { ok: true, draft, overran };
+}
+
+export function discardTimer(state, actor, now = new Date()) {
+  const t = state.timer; state.timer = null;
+  if (t) audit(state, actor, 'discard', 'timer', t.person, t, null, now);
+  return { ok: true };
+}
+
+// Quick lunch: one per day, project Personal.
+export function lunchDraft(person, date) {
+  return { person, date, start: '12:30', end: '13:30', projectId: 'sys-personal', itemKey: '', description: 'Lunch', override: '', source: 'manual' };
+}
+
+// ---- periods ----
+
+export function getPeriod(state, person, ym, create = true) {
+  let p = state.periods.find((x) => x.person === person && x.month === ym);
+  if (!p && create) {
+    const { from, to } = monthRange(ym);
+    p = { id: `${person}:${ym}`, person, month: ym, from, to, status: 'open', submittedAt: null, approvedBy: null, approvedAt: null, ack: [], amendments: [] };
+    state.periods.push(p);
+  }
+  return p || { status: 'open', person, month: ym, ...monthRange(ym) };
+}
+
+export function submitPeriod(state, person, ym, actor, { today, ackWarnings = false, now = new Date() } = {}) {
+  const p = getPeriod(state, person, ym);
+  if (p.status !== 'open') return { ok: false, issues: [{ level: 'error', msg: `Period is already ${p.status}.` }] };
+  const checks = periodChecks(state, person, ym, { today });
+  if (checks.blockers.length) return { ok: false, checks, issues: checks.blockers.map((b) => ({ level: 'error', msg: b.msg })) };
+  if (checks.warnings.length && !ackWarnings) return { ok: false, needsAck: true, checks, issues: [{ level: 'warn', msg: 'Confirm the flagged days before submitting.' }] };
+  p.status = 'submitted'; p.submittedAt = nowIso(now); p.ack = checks.warnings.map((w) => w.msg);
+  audit(state, actor, 'submit', 'period', p.id, null, { warningsAcknowledged: p.ack }, now);
+  return { ok: true, period: p, checks };
+}
+
+export function returnPeriod(state, person, ym, reviewer, note, now = new Date()) {
+  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can return a period.' }] };
+  const p = getPeriod(state, person, ym, false);
+  if (p.status !== 'submitted') return { ok: false, issues: [{ level: 'error', msg: 'Only a submitted period can be returned.' }] };
+  if (!(note || '').trim()) return { ok: false, issues: [{ level: 'error', msg: 'Say what needs fixing.' }] };
+  p.status = 'open';
+  audit(state, reviewer.id, 'return', 'period', p.id, null, { note: note.trim() }, now);
+  return { ok: true, period: p };
+}
+
+// Locking freezes the derived tag and the qualification version on each entry.
+export function lockPeriod(state, person, ym, reviewer, { today, now = new Date() } = {}) {
+  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can approve and lock a period.' }] };
+  const p = getPeriod(state, person, ym, false);
+  if (p.status !== 'submitted') return { ok: false, issues: [{ level: 'error', msg: 'Only a submitted period can be locked.' }] };
+  const checks = periodChecks(state, person, ym, { today });
+  if (checks.blockers.some((b) => b.code === 'pending')) return { ok: false, checks, issues: [{ level: 'error', msg: 'Pending entries block locking. Review the work items first.' }] };
+  for (const e of state.entries.filter((x) => x.person === person && x.date >= p.from && x.date <= p.to)) {
+    const d = deriveEntry(state, e);
+    e.frozen = {
+      derivedTag: d.tag, category: d.category, billable: d.billable,
+      qualificationVersion: d.item ? d.item.qualification.version : null, minutes: entryMinutes(e),
+    };
+  }
+  p.status = 'locked'; p.approvedBy = reviewer.id; p.approvedAt = nowIso(now);
+  audit(state, reviewer.id, 'lock', 'period', p.id, null, { approvedAt: p.approvedAt }, now);
+  return { ok: true, period: p };
+}
+
+// Reopening is an amendment: it is recorded with a reason and the frozen values are kept in the audit.
+export function reopenPeriod(state, person, ym, reviewer, reason, now = new Date()) {
+  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can reopen a period.' }] };
+  const p = getPeriod(state, person, ym, false);
+  if (p.status !== 'locked') return { ok: false, issues: [{ level: 'error', msg: 'Only a locked period can be reopened.' }] };
+  if (!(reason || '').trim()) return { ok: false, issues: [{ level: 'error', msg: 'A reopen needs a reason.' }] };
+  const snapshot = state.entries.filter((x) => x.person === person && x.date >= p.from && x.date <= p.to).map((e) => ({ id: e.id, frozen: e.frozen }));
+  p.amendments.push({ at: nowIso(now), by: reviewer.id, reason: reason.trim() });
+  p.status = 'open'; p.approvedBy = null; p.approvedAt = null;
+  for (const e of state.entries.filter((x) => x.person === person && x.date >= p.from && x.date <= p.to)) delete e.frozen;
+  audit(state, reviewer.id, 'reopen', 'period', p.id, { frozen: snapshot }, { reason: reason.trim() }, now);
+  return { ok: true, period: p };
+}
+
+export { monthOf, fromMinutes };
