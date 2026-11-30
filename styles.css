@@ -59,7 +59,7 @@ details { margin:.4rem 0; } summary { cursor:pointer; min-height:32px; display:f
 .toast { position:fixed; left:50%; bottom:5rem; transform:translateX(-50%) translateY(300%); visibility:hidden; background:#1e2a35; color:#fff; padding:.6rem 1rem; border-radius:.6rem; transition:transform .2s; max-width:90vw; z-index:60; }
 .toast.show { visibility:visible; transform:translateX(-50%) translateY(0); } .toast.bad { background:var(--bad); }
 .entry-form .row { display:grid; grid-template-columns:1fr 1fr; gap:.5rem; } .entry-form .row > .field:first-child { grid-column:1 / -1; } .entry-form .row.actions { display:flex; }
-.entry-form input[type=date], .entry-form input[type=time] { width:100%; }
+.entry-form input[type=date], .entry-form input[type=time] { width:100%; text-align:left; appearance:none; -webkit-appearance:none; }
 /* timer bar */
 .timerbar { background:#fff; border:1px solid var(--line); border-radius:.8rem; padding:.9rem; display:grid; gap:.6rem; box-shadow:0 1px 2px rgba(20,40,60,.04); }
 .timerbar.on { border-color:var(--brand); box-shadow:0 0 0 2px rgba(11,134,214,.15); }
@@ -93,7 +93,8 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .menu button { border:0; border-radius:0; text-align:left; } .pad { padding:.6rem .8rem; }
 /* sheet for forms */
 .sheet-wrap { position:fixed; inset:0; background:rgba(20,35,50,.45); z-index:50; display:flex; align-items:flex-end; justify-content:center; overflow:auto; }
-.sheet { background:var(--bg); width:100%; max-width:34rem; max-height:92vh; overflow:auto; border-radius:1rem 1rem 0 0; padding:.3rem .7rem 1rem; }
+.sheet { background:var(--bg); width:100%; max-width:34rem; max-height:92vh; max-height:92dvh; overflow:auto; border-radius:1rem 1rem 0 0; padding:.3rem .7rem 1rem; }
+.sheet::before { content:''; display:block; width:2.6rem; height:.3rem; border-radius:1rem; background:#c3ccd4; margin:.4rem auto .1rem; }
 .sheet .card { border:0; margin:.4rem 0; }
 @media (min-width:820px) { .sheet-wrap { align-items:center; } .sheet { border-radius:1rem; } }
 .err-text:empty { display:none; }
