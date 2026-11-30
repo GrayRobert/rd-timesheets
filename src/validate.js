@@ -122,6 +122,18 @@ export function dayTotals(state, person, date) {
 }
 
 // Period-level checks used before submit and lock. Blockers stop submit. Warnings must be acknowledged.
+// First day we can fairly expect entries from this person: earliest of their first entry
+// and the day they were added. Days before this are never flagged as missing.
+export function trackingStart(state, person) {
+  const dates = state.entries.filter((e) => e.person === person).map((e) => e.date);
+  const created = (state.audit || []).find((a) => a.kind === 'person' && a.action === 'create' && a.refId === person);
+  if (created && created.ts) {
+    const d = new Date(created.ts);
+    if (!isNaN(d)) dates.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`);
+  }
+  return dates.length ? dates.sort()[0] : null;
+}
+
 export function periodChecks(state, person, ym, { today } = {}) {
   const { from, to } = monthRange(ym);
   const blockers = [];
@@ -134,6 +146,7 @@ export function periodChecks(state, person, ym, { today } = {}) {
 
   const last = today && today < to ? addDays(today, -1) : to;
   const missing = [];
+  const startDay = trackingStart(state, person);
   for (const day of eachDay(from, to)) {
     const t = dayTotals(state, person, day);
     const hasEntries = t.entries.length > 0;
@@ -143,7 +156,7 @@ export function periodChecks(state, person, ym, { today } = {}) {
     if (hasEntries && t.total > 24 * 60) blockers.push({ code: 'day24', date: day, msg: `${day}: more than 24 hours.` });
     if (hasEntries && t.total > state.settings.maxDayHours * 60) warnings.push({ code: 'day_over', date: day, msg: `${day}: ${fmtHours(t.total)} is above ${state.settings.maxDayHours}h.` });
     const working = !isWeekend(day) && !holidayOn(state, day) && !leaveOn(state, person, day);
-    if (day <= last && working) {
+    if (day <= last && working && startDay && day >= startDay) {
       if (!hasEntries) missing.push(day);
       else if (t.total < state.settings.minDayHours * 60) warnings.push({ code: 'day_under', date: day, msg: `${day}: only ${fmtHours(t.total)} (lunch and interruptions counted).` });
     }
