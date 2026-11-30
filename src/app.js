@@ -10,6 +10,7 @@ import { reviewView } from './ui/review.js';
 import { setupView } from './ui/setup.js';
 import { dataView } from './ui/data.js';
 import { demoState } from './demo.js';
+import { initSheetDrag } from './ui/sheetdrag.js';
 
 const ACTOR_KEY = 'rdts.actor';
 const TABS = [['time', 'Timer', '◷'], ['timesheet', 'Timesheet', '▦'], ['items', 'Items', '◈'], ['review', 'Review', '✓'], ['setup', 'Setup', '⚙'], ['data', 'Data', '⇅']];
@@ -21,6 +22,7 @@ if (state.stoppedDraft) { ui.draft = state.stoppedDraft; ui.date = state.stopped
 if (!TABS.some(([k]) => k === ui.route)) ui.route = 'time';
 
 const app = document.getElementById('app');
+initSheetDrag();
 const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
 let toastTimer = null;
 
