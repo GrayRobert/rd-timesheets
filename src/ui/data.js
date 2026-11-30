@@ -4,6 +4,7 @@ import { demoState } from '../demo.js';
 import { entryMinutes } from '../validate.js';
 import { deriveEntry } from '../rules.js';
 import { hoursDecimal } from '../dates.js';
+import { googleCard } from './google.js';
 
 // Spreadsheet formula guard: a leading = + - @ tab or CR would be run as a formula.
 export function csvCell(v) {
@@ -36,11 +37,12 @@ export function dataView(ctx) {
   } });
   return h('div', {},
     h('section', { class: 'card' }, h('h3', {}, 'Your data'),
-      h('p', { class: 'muted' }, 'Everything is stored in this browser only. Export a JSON backup regularly. Nothing is sent anywhere.'),
+      h('p', { class: 'muted' }, 'Everything is stored in this browser. Export a JSON backup regularly. Nothing leaves this device unless you sign in with Google and sync to a Sheet.'),
       h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: () => download(`rd-timesheets-${ctx.today()}.json`, exportJSON(state)) }, 'Export JSON'),
         h('button', { onClick: () => download(`entries-${ctx.today()}.csv`, entriesCSV(state), 'text/csv') }, 'Export entries CSV')),
       h('label', { class: 'field' }, h('span', { class: 'lbl' }, 'Import JSON'), file), msg),
+    googleCard(ctx),
     h('section', { class: 'card' }, h('h3', {}, 'Try it'),
       h('p', { class: 'muted' }, 'Demo data uses invented people and projects. Loading it replaces what is on this device.'),
       h('div', { class: 'row actions' },

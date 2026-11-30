@@ -1,6 +1,6 @@
 import { h, field, chip } from './dom.js';
 import { CATEGORIES } from '../rules.js';
-import { addPerson, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
+import { updatePerson, addPerson, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
 
 function simpleForm(onSubmit, ...controls) {
   const msg = h('p', { class: 'issues err-text' });
@@ -16,9 +16,16 @@ export function setupView(ctx) {
   // People
   const name = h('input', { type: 'text', placeholder: 'Name', required: true });
   const role = h('select', {}, h('option', { value: 'engineer' }, 'Engineer'), h('option', { value: 'reviewer' }, 'Reviewer'));
+  const email = h('input', { type: 'email', placeholder: 'Google email (optional)' });
+  const by = ctx.signedInAs ? ctx.actor() : undefined; // when signed in, only reviewers may edit people
+  const canEdit = by === undefined || (by && by.role === 'reviewer');
+  const personRow = (p) => h('li', {}, `${p.name} `, chip(p.role), p.email ? chip(p.email, 'info') : null,
+    canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Google email for ${p.name} (blank to clear)`, p.email || ''); if (v === null) return; const r = updatePerson(state, p.id, { email: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Email') : null,
+    canEdit ? h('button', { class: 'small', onClick: () => { const r = updatePerson(state, p.id, { role: p.role === 'reviewer' ? 'engineer' : 'reviewer' }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, p.role === 'reviewer' ? 'Make engineer' : 'Make reviewer') : null);
   root.append(h('section', { class: 'card' }, h('h3', {}, 'People'),
-    h('ul', { class: 'plain' }, state.people.map((p) => h('li', {}, `${p.name} `, chip(p.role)))),
-    simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, role)));
+    h('p', { class: 'muted' }, ctx.signedInAs ? 'Signed in with Google: roles are tied to each person\'s email, and only a reviewer can change them.' : 'Add a Google email to each person. Once someone signs in with Google, their role comes from this list.'),
+    h('ul', { class: 'plain' }, state.people.map(personRow)),
+    !canEdit ? null : simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value, email: email.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, role, email)));
 
   // Projects
   const pname = h('input', { type: 'text', placeholder: 'Project name', required: true });

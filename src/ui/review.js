@@ -9,7 +9,7 @@ export function reviewView(ctx) {
   if (!actor) return root;
   if (actor.role !== 'reviewer') {
     root.append(h('div', { class: 'card' }, h('p', {}, 'Review is for the reviewer role. Switch person at the top to see it.'),
-      h('p', { class: 'muted' }, 'Roles here are a convenience on one device, not access control. Real access control arrives with Google sign-in in Phase 2.')));
+      h('p', { class: 'muted' }, 'Without Google sign-in, roles are a convenience on one device. Sign in on the Data tab to tie your role to your email.')));
     return root;
   }
   const personName = (id) => (state.people.find((p) => p.id === id) || {}).name || id;
