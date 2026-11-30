@@ -110,3 +110,20 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .kebab .menu::before { content:''; display:block; width:2.6rem; height:.3rem; border-radius:1rem; background:#c3ccd4; margin:.2rem auto .5rem; }
 .kebab .menu button { width:100%; min-height:52px; font-size:1.05rem; padding:.8rem 1rem; border-radius:.7rem; background:#fff; border:1px solid var(--line); margin:.2rem 0; text-align:center; justify-content:center; }
 .kebab .menu button.danger { color:#c0392b; }
+/* week timesheet */
+.weeknav { display:flex; align-items:center; justify-content:space-between; gap:.5rem; margin:.4rem 0; }
+.weeknav button { min-width:48px; min-height:48px; font-size:1.3rem; }
+.weeknav .wl { display:flex; flex-direction:column; align-items:center; line-height:1.25; }
+.tothis { text-align:center; margin:-.2rem 0 .3rem; }
+.wsum { display:grid; gap:.5rem; }
+.wsum .big { font-size:1.8rem; font-weight:700; font-variant-numeric:tabular-nums; }
+.wsum .bar { height:.5rem; background:#e6ebf0; border-radius:1rem; overflow:hidden; } .wsum .bar i { display:block; height:100%; background:var(--brand); border-radius:1rem; }
+.wsum .chip { justify-self:start; }
+.wday { background:#fff; border:1px solid var(--line); border-radius:.8rem; margin:.45rem 0; overflow:hidden; }
+.wday.today { border-color:var(--brand); box-shadow:0 0 0 2px rgba(11,134,214,.12); }
+.wday.weekend, .wday.quiet { background:#f8fafc; }
+.wday .wdhead { width:100%; display:flex; justify-content:space-between; align-items:center; gap:.5rem; border:0; background:none; border-radius:0; padding:.7rem .9rem; min-height:52px; text-align:left; color:var(--ink); font:inherit; }
+.wdname { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; } .wdtot { display:flex; align-items:center; gap:.7rem; flex:none; }
+.wdtot .plus { color:var(--brand); font-size:1.3rem; line-height:1; }
+.wproj { list-style:none; margin:0; padding:0 .9rem .6rem; }
+.wproj li { display:flex; align-items:center; gap:.5rem; padding:.3rem 0; border-top:1px solid #f0f2f4; font-size:.92rem; } .wproj .pn { flex:1; min-width:0; overflow-wrap:anywhere; } .wproj .pm { font-variant-numeric:tabular-nums; color:var(--muted); }
