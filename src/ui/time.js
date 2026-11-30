@@ -3,12 +3,19 @@ import { entryForm } from './entryform.js';
 import { deriveEntry, CATEGORIES } from '../rules.js';
 import { entryMinutes, dayTotals, leaveOn, holidayOn } from '../validate.js';
 import { startTimer, stopTimer, discardTimer, deleteEntry, saveEntry, lunchDraft } from '../store.js';
-import { addDays, fmtHours, todayLocal, timeLocal, WEEKDAY_NAMES, weekday } from '../dates.js';
+import { addDays, fmtHours, todayLocal, timeLocal, fromMinutes, WEEKDAY_NAMES, weekday } from '../dates.js';
 
 let tick = null;
 const pad = (n) => String(n).padStart(2, '0');
 const clock = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}`; };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+// A freshly opened manual sheet should be valid, not blank: default to the last half hour,
+// pinned inside the current day so end is always after start.
+function defaultTimes(now = new Date()) {
+  const mins = now.getHours() * 60 + now.getMinutes();
+  const end = Math.min(Math.max(mins, 30), 1439);
+  return { start: fromMinutes(end - 30), end: fromMinutes(end) };
+}
 function dayLabel(date, today) {
   if (date === today) return 'Today';
   if (date === addDays(today, -1)) return 'Yesterday';
@@ -90,9 +97,9 @@ export function timeView(ctx) {
     let form;
     if (editing) form = entryForm(ctx, { ...editing }, { onSaved: close, onCancel: close });
     else {
-      const draft = ctx.ui.draft || { person: actor.id, date: ctx.ui.date || today, start: '', end: '', projectId: '', itemKey: '', description: '', source: 'manual' };
+      const draft = ctx.ui.draft || { person: actor.id, date: ctx.ui.date || today, ...defaultTimes(), projectId: '', itemKey: '', description: '', source: 'manual' };
       form = entryForm(ctx, draft, { onSaved: close, onCancel: close, title: ctx.ui.draft ? 'Review and save' : 'Add time manually' });
-      if (ctx.ui.draftNote) form.prepend(h('p', { class: 'banner' }, ctx.ui.draftNote));
+      if (ctx.ui.draftNote) form.querySelector('h3').after(h('p', { class: 'banner' }, ctx.ui.draftNote));
     }
     root.append(h('div', { class: 'sheet-wrap', onClick: (ev) => { if (ev.target === ev.currentTarget && !ctx.ui.draft) close(); } }, h('div', { class: 'sheet' }, form)));
   }
@@ -146,4 +153,4 @@ function entryRow(ctx, e, actor) {
         if (!r.ok) ctx.toast(r.issues[0].msg, true); else ctx.commit();
       } }, '▶') : null,
       menu));
-}
+      }
