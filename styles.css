@@ -103,3 +103,10 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 @media (max-width:480px) { .entry { padding:.65rem .7rem; gap:.3rem; } .entry .span .muted { font-size:.7rem; } }
 .datenav { align-items:center; flex-wrap:nowrap; } .datenav button { min-width:44px; } .monthlabel { flex:1; text-align:center; font-weight:600; }
 .moremenu button { gap:.7rem; justify-content:flex-start; text-align:left; } .moremenu button .ic { font-size:1.05rem; width:1.2rem; }
+/* entry action menu: bottom action sheet so it is never clipped */
+.kebab summary { cursor:pointer; }
+.kebab[open] summary::after { content:''; position:fixed; inset:0; background:rgba(20,35,50,.45); z-index:58; }
+.kebab .menu { position:fixed; left:0; right:0; top:auto; bottom:0; z-index:60; min-width:0; border:0; border-radius:1rem 1rem 0 0; box-shadow:0 -8px 30px rgba(20,40,60,.25); padding:.4rem .6rem calc(.8rem + env(safe-area-inset-bottom)); max-width:34rem; margin:0 auto; overflow:visible; }
+.kebab .menu::before { content:''; display:block; width:2.6rem; height:.3rem; border-radius:1rem; background:#c3ccd4; margin:.2rem auto .5rem; }
+.kebab .menu button { width:100%; min-height:52px; font-size:1.05rem; padding:.8rem 1rem; border-radius:.7rem; background:#fff; border:1px solid var(--line); margin:.2rem 0; text-align:center; justify-content:center; }
+.kebab .menu button.danger { color:#c0392b; }
