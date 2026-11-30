@@ -237,3 +237,12 @@ test('audit trail records changes', () => {
   assert.deepEqual(acts, ['create', 'update', 'delete']);
   assert.equal(s.audit.at(-1).before.description, 'Edited');
 });
+
+test('days before tracking started are not flagged as missing', () => {
+  const s = demoState();
+  const p = s.people[0].id;
+  s.entries = s.entries.filter((e) => e.person !== p);
+  s.audit = s.audit.filter((a) => !(a.kind === 'person' && a.refId === p));
+  const r = periodChecks(s, p, '2026-11', { today: '2026-11-30' });
+  assert.equal(r.blockers.some((b) => b.code === 'missing'), false);
+});
