@@ -92,7 +92,7 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .menu { position:absolute; right:0; top:100%; z-index:20; background:#fff; border:1px solid var(--line); border-radius:.6rem; box-shadow:0 8px 24px rgba(20,40,60,.18); display:flex; flex-direction:column; min-width:7.5rem; overflow:hidden; }
 .menu button { border:0; border-radius:0; text-align:left; } .pad { padding:.6rem .8rem; }
 /* sheet for forms */
-.sheet-wrap { position:fixed; inset:0; background:rgba(20,35,50,.45); z-index:50; display:flex; align-items:flex-end; justify-content:center; overflow:auto; }
+.sheet-wrap { position:fixed; inset:0; background:rgba(20,35,50,var(--dim,.45)); z-index:50; display:flex; align-items:flex-end; justify-content:center; overflow:auto; }
 .sheet { background:var(--bg); width:100%; max-width:34rem; max-height:92vh; max-height:92dvh; overflow:auto; border-radius:1rem 1rem 0 0; padding:.3rem .7rem 1rem; }
 .sheet::before { content:''; display:block; width:2.6rem; height:.3rem; border-radius:1rem; background:#c3ccd4; margin:.4rem auto .1rem; }
 .sheet .card { border:0; margin:.4rem 0; }
@@ -105,7 +105,7 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .moremenu button { gap:.7rem; justify-content:flex-start; text-align:left; } .moremenu button .ic { font-size:1.05rem; width:1.2rem; }
 /* entry action menu: bottom action sheet so it is never clipped */
 .kebab summary { cursor:pointer; }
-.kebab[open] summary::after { content:''; position:fixed; inset:0; background:rgba(20,35,50,.45); z-index:58; }
+.kebab[open] summary::after { content:''; position:fixed; inset:0; background:rgba(20,35,50,var(--dim,.45)); z-index:58; }
 .kebab .menu { position:fixed; left:0; right:0; top:auto; bottom:0; z-index:60; min-width:0; border:0; border-radius:1rem 1rem 0 0; box-shadow:0 -8px 30px rgba(20,40,60,.25); padding:.4rem .6rem calc(.8rem + env(safe-area-inset-bottom)); max-width:34rem; margin:0 auto; overflow:visible; }
 .kebab .menu::before { content:''; display:block; width:2.6rem; height:.3rem; border-radius:1rem; background:#c3ccd4; margin:.2rem auto .5rem; }
 .kebab .menu button { width:100%; min-height:52px; font-size:1.05rem; padding:.8rem 1rem; border-radius:.7rem; background:#fff; border:1px solid var(--line); margin:.2rem 0; text-align:center; justify-content:center; }
@@ -127,3 +127,8 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .wdtot .plus { color:var(--brand); font-size:1.3rem; line-height:1; }
 .wproj { list-style:none; margin:0; padding:0 .9rem .6rem; }
 .wproj li { display:flex; align-items:center; gap:.5rem; padding:.3rem 0; border-top:1px solid #f0f2f4; font-size:.92rem; } .wproj .pn { flex:1; min-width:0; overflow-wrap:anywhere; } .wproj .pm { font-variant-numeric:tabular-nums; color:var(--muted); }
+
+/* drag-to-close: sheets follow the finger; the handle strip never scrolls the page */
+.sheet, .kebab .menu { overscroll-behavior:contain; will-change:transform; }
+.sheet::before { padding:.5rem 0; background-clip:content-box; box-sizing:content-box; width:2.6rem; height:.3rem; margin:0 auto; touch-action:none; }
+.kebab .menu::before { touch-action:none; }
