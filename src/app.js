@@ -72,7 +72,12 @@ function render() {
   const side = h('nav', { class: 'side', 'aria-label': 'Main' }, h('div', { class: 'brand' }, 'rd-timesheets'), TABS.map(([k, l, ic]) => tabBtn(k, l, ic)));
   const bottom = h('nav', { class: 'bottom', 'aria-label': 'Main' }, primary.map(([k, l, ic]) => tabBtn(k, l, ic)),
     h('button', { class: moreActive || ui.more ? 'active' : '', onClick: () => { ui.more = !ui.more; render(); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '⋯'), h('span', { class: 'tl' }, 'More')));
-  const moreMenu = ui.more ? h('div', { class: 'moremenu' }, TABS.filter(([k]) => MORE.includes(k)).map(([k, l, ic]) => tabBtn(k, l, ic))) : null;
+  const closeMore = () => { ui.more = false; render(); };
+  const moreRow = ([k, l, ic]) => h('button', { class: `morerow${k === ui.route ? ' active' : ''}`, 'aria-current': k === ui.route ? 'page' : null, onClick: () => { ui.more = false; ctx.go(k); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'tl' }, l));
+  const moreMenu = ui.more ? h('div', { class: 'sheet-wrap moresheet', onClick: (ev) => { if (ev.target === ev.currentTarget) closeMore(); } },
+    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'More' },
+      h('div', { class: 'moresheet-rows' }, TABS.filter(([k]) => MORE.includes(k)).map(moreRow)),
+      h('button', { class: 'morecancel', onClick: closeMore }, 'Cancel'))) : null;
   const title = (TABS.find(([k]) => k === ui.route) || [])[1] || '';
   app.replaceChildren(
     side,
