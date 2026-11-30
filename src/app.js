@@ -12,10 +12,11 @@ import { dataView } from './ui/data.js';
 import { demoState } from './demo.js';
 
 const ACTOR_KEY = 'rdts.actor';
-const TABS = [['time', 'Time'], ['timesheet', 'Timesheet'], ['items', 'Items'], ['review', 'Review'], ['setup', 'Setup'], ['data', 'Data']];
+const TABS = [['time', 'Timer', '◷'], ['timesheet', 'Timesheet', '▦'], ['items', 'Items', '◈'], ['review', 'Review', '✓'], ['setup', 'Setup', '⚙'], ['data', 'Data', '⇅']];
+const MORE = ['setup', 'data'];
 
 let state = load();
-const ui = { route: (location.hash || '#time').slice(1), date: todayLocal(), month: monthOf(todayLocal()), actor: localStorage.getItem(ACTOR_KEY) || '', draft: null, draftNote: '', editing: null };
+const ui = { route: (location.hash || '#time').slice(1), date: todayLocal(), month: monthOf(todayLocal()), actor: localStorage.getItem(ACTOR_KEY) || '', draft: null, draftNote: '', editing: null, manual: false, more: false, quick: null };
 if (state.stoppedDraft) { ui.draft = state.stoppedDraft; ui.date = state.stoppedDraft.date; ui.draftNote = 'You have a stopped timer to save. Check the times, then save.'; }
 if (!TABS.some(([k]) => k === ui.route)) ui.route = 'time';
 
@@ -62,10 +63,22 @@ function render() {
   let body;
   try { body = needsActor && !actor ? onboarding() : views[ui.route](ctx); } catch (err) { console.error(err); body = h('p', { class: 'err-text' }, `Something went wrong: ${err.message}`); }
   const pendingCount = state.items.filter((i) => i.proposal).length + state.periods.filter((p) => p.status === 'submitted').length;
+  const badge = (k) => (k === 'review' && pendingCount ? h('span', { class: 'dot' }, String(pendingCount)) : null);
+  const tabBtn = (k, l, ic, cls = '') => h('button', { class: `${cls}${k === ui.route ? ' active' : ''}`, 'aria-current': k === ui.route ? 'page' : null, onClick: () => { ui.more = false; ctx.go(k); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'tl' }, l), badge(k));
+  const primary = TABS.filter(([k]) => !MORE.includes(k));
+  const moreActive = MORE.includes(ui.route);
+  const side = h('nav', { class: 'side', 'aria-label': 'Main' }, h('div', { class: 'brand' }, 'rd-timesheets'), TABS.map(([k, l, ic]) => tabBtn(k, l, ic)));
+  const bottom = h('nav', { class: 'bottom', 'aria-label': 'Main' }, primary.map(([k, l, ic]) => tabBtn(k, l, ic)),
+    h('button', { class: moreActive || ui.more ? 'active' : '', onClick: () => { ui.more = !ui.more; render(); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '⋯'), h('span', { class: 'tl' }, 'More')));
+  const moreMenu = ui.more ? h('div', { class: 'moremenu' }, TABS.filter(([k]) => MORE.includes(k)).map(([k, l, ic]) => tabBtn(k, l, ic))) : null;
+  const title = (TABS.find(([k]) => k === ui.route) || [])[1] || '';
   app.replaceChildren(
-    h('header', { class: 'top' }, h('h1', {}, 'rd-timesheets'), state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
-    h('nav', { class: 'tabs' }, TABS.map(([k, l]) => h('button', { class: k === ui.route ? 'active' : '', onClick: () => ctx.go(k) }, l, k === 'review' && pendingCount ? h('span', { class: 'dot' }, String(pendingCount)) : null))),
-    h('main', {}, body), toastEl);
+    side,
+    h('div', { class: 'content' },
+      h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title),
+        state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
+      h('main', {}, body)),
+    bottom, moreMenu || '', toastEl);
 }
 
 window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (TABS.some(([k]) => k === r) && r !== ui.route) { ui.route = r; render(); } });
