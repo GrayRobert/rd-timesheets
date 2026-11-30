@@ -1,0 +1,214 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { demoState } from '../src/demo.js';
+import * as S from '../src/store.js';
+import { validateEntry, hasErrors, periodChecks } from '../src/validate.js';
+import { deriveEntry } from '../src/rules.js';
+
+const TODAY = '2026-11-30';
+function setup() {
+  const s = demoState();
+  const alex = s.people.find((p) => p.role === 'engineer');
+  const sam = s.people.find((p) => p.role === 'reviewer');
+  const core = s.projects.find((p) => p.name.startsWith('Platform - Core'));
+  const maint = s.projects.find((p) => p.name.startsWith('Platform - Maint'));
+  const base = { person: alex.id, date: '2026-11-25', start: '09:00', end: '12:00', projectId: core.id, itemKey: 'PLAT-1', description: 'Benchmark spike', override: '' };
+  return { s, alex, sam, core, maint, base };
+}
+const codes = (issues) => issues.filter((i) => i.level === 'error').map((i) => i.code);
+
+test('valid R&D entry on a qualifying item', () => {
+  const { s, base } = setup();
+  assert.equal(hasErrors(validateEntry(s, base, { today: TODAY })), false);
+  assert.equal(deriveEntry(s, base).tag, 'R&D');
+  assert.equal(deriveEntry(s, base).billable, true);
+});
+
+test('R&D project needs a work item that qualifies', () => {
+  const { s, base } = setup();
+  assert.deepEqual(codes(validateEntry(s, { ...base, itemKey: '' }, { today: TODAY })), ['item_required']);
+  assert.deepEqual(codes(validateEntry(s, { ...base, itemKey: 'PLAT-2' }, { today: TODAY })), ['item_excluded']);
+  assert.deepEqual(codes(validateEntry(s, { ...base, itemKey: 'PLAT-3' }, { today: TODAY })), ['item_pending']);
+  const parked = validateEntry(s, { ...base, itemKey: 'PLAT-3', parkPending: true }, { today: TODAY });
+  assert.equal(hasErrors(parked), false);
+  assert.ok(parked.some((i) => i.code === 'pending'));
+});
+
+test('category and billable come from the project', () => {
+  const { s, maint, base } = setup();
+  const d = deriveEntry(s, { ...base, projectId: maint.id, itemKey: '' });
+  assert.equal(d.category, 'nonrd');
+  assert.equal(d.billable, true);
+  const lunch = deriveEntry(s, { projectId: 'sys-personal' });
+  assert.equal(lunch.category, 'lunch');
+  assert.equal(lunch.billable, false);
+  assert.equal(deriveEntry(s, { projectId: 'sys-leave' }).category, 'off');
+  assert.equal(deriveEntry(s, { projectId: 'sys-interruptions' }).billable, false);
+});
+
+test('description rules', () => {
+  const { s, base } = setup();
+  assert.deepEqual(codes(validateEntry(s, { ...base, description: ' ' }, { today: TODAY })), ['desc']);
+  assert.deepEqual(codes(validateEntry(s, { ...base, description: 'PLAT-1' }, { today: TODAY })), ['desc_key']);
+});
+
+test('time rules: midnight, overlap, duplicate, future', () => {
+  const { s, alex, base } = setup();
+  assert.ok(codes(validateEntry(s, { ...base, end: '08:00' }, { today: TODAY })).includes('midnight'));
+  assert.ok(codes(validateEntry(s, { ...base, date: '2026-12-02' }, { today: TODAY })).includes('future'));
+  assert.equal(S.saveEntry(s, base, alex.id, { today: TODAY }).ok, true);
+  assert.ok(codes(validateEntry(s, { ...base, start: '11:00', end: '13:00', description: 'Other' }, { today: TODAY })).includes('overlap'));
+  assert.ok(codes(validateEntry(s, base, { today: TODAY })).includes('duplicate'));
+  assert.equal(hasErrors(validateEntry(s, { ...base, start: '12:00', end: '13:00', description: 'Other' }, { today: TODAY })), false);
+});
+
+test('weekend, leave day and old dates need a reason', () => {
+  const { s, alex, base } = setup();
+  assert.ok(codes(validateEntry(s, { ...base, date: '2026-11-28' }, { today: TODAY })).includes('override'));
+  assert.equal(hasErrors(validateEntry(s, { ...base, date: '2026-11-28', override: 'Release night' }, { today: TODAY })), false);
+  S.addLeave(s, { person: alex.id, date: '2026-11-26' }, alex.id);
+  assert.ok(codes(validateEntry(s, { ...base, date: '2026-11-26' }, { today: TODAY })).includes('override'));
+  assert.ok(codes(validateEntry(s, { ...base, date: '2026-10-01' }, { today: TODAY })).includes('override'));
+});
+
+test('one lunch per day, day over 24h blocked, over 10h warned', () => {
+  const { s, alex, base } = setup();
+  const lunch = S.lunchDraft(alex.id, base.date);
+  assert.equal(S.saveEntry(s, lunch, alex.id, { today: TODAY }).ok, true);
+  assert.ok(codes(validateEntry(s, { ...lunch, start: '14:00', end: '15:00' }, { today: TODAY })).includes('double_lunch'));
+  S.saveEntry(s, { ...base, start: '06:00', end: '12:00' }, alex.id, { today: TODAY });
+  const w = validateEntry(s, { ...base, start: '14:00', end: '20:00', description: 'Late work' }, { today: TODAY });
+  assert.ok(w.some((i) => i.code === 'day_over'));
+});
+
+test('leave generates an Off entry that is not billable', () => {
+  const { s, alex } = setup();
+  const r = S.addLeave(s, { person: alex.id, date: '2026-11-26', type: 'annual leave' }, alex.id);
+  assert.equal(r.ok, true);
+  const d = deriveEntry(s, r.entry);
+  assert.equal(d.category, 'off');
+  assert.equal(d.billable, false);
+  assert.equal(r.entry.minutes, 480);
+  assert.equal(S.deleteEntry(s, r.entry.id, alex.id).ok, false);
+  assert.equal(S.removeLeave(s, r.leave.id, alex.id).ok, true);
+  assert.equal(s.entries.length, 0);
+});
+
+test('qualification: engineer proposes, reviewer decides, versions kept', () => {
+  const { s, alex, sam } = setup();
+  const input = { status: 'qualifies', reason: 'Genuine uncertainty.', answers: { novel: 'a', creative: 'b', uncertain: 'c', systematic: 'd', transferable: 'e' } };
+  assert.equal(S.proposeQualification(s, 'PLAT-3', { ...input, answers: { novel: 'a' } }, alex).ok, false);
+  assert.equal(S.proposeQualification(s, 'PLAT-3', input, alex).ok, true);
+  assert.equal(s.items.find((i) => i.key === 'PLAT-3').qualification.status, 'needs_review');
+  assert.equal(S.reviewProposal(s, 'PLAT-3', { approve: true }, alex).ok, false);
+  assert.equal(S.reviewProposal(s, 'PLAT-3', { approve: true }, sam).ok, true);
+  const item = s.items.find((i) => i.key === 'PLAT-3');
+  assert.equal(item.qualification.status, 'qualifies');
+  assert.equal(item.qualification.version, 1);
+  S.proposeQualification(s, 'PLAT-3', { status: 'does_not_qualify', reason: 'Scope changed to known work.', answers: {} }, sam);
+  assert.equal(item.qualification.version, 2);
+  assert.equal(item.history.length, 1);
+  assert.equal(item.history[0].status, 'qualifies');
+});
+
+test('challenge needs a note and clears the proposal', () => {
+  const { s, alex, sam } = setup();
+  S.proposeQualification(s, 'PLAT-3', { status: 'does_not_qualify', reason: 'Routine', answers: {} }, alex);
+  assert.equal(S.reviewProposal(s, 'PLAT-3', { approve: false }, sam).ok, false);
+  assert.equal(S.reviewProposal(s, 'PLAT-3', { approve: false, note: 'Needs evidence.' }, sam).ok, true);
+  assert.equal(s.items.find((i) => i.key === 'PLAT-3').proposal, null);
+});
+
+function fillMonth(s, alex, core) {
+  // Weekdays 2026-11-02 .. 2026-11-30 except none; 8h each.
+  for (let d = 2; d <= 30; d++) {
+    const date = `2026-11-${String(d).padStart(2, '0')}`;
+    const wd = new Date(date + 'T00:00:00Z').getUTCDay();
+    if (wd === 0 || wd === 6) continue;
+    const r = S.saveEntry(s, { person: alex.id, date, start: '09:00', end: '17:00', projectId: core.id, itemKey: 'PLAT-1', description: 'Benchmark work' }, alex.id, { today: date });
+    assert.equal(r.ok, true, JSON.stringify(r.issues));
+  }
+}
+
+test('period lifecycle: submit, lock, edits rejected, reopen with reason', () => {
+  const { s, alex, sam, core } = setup();
+  assert.equal(S.submitPeriod(s, alex.id, '2026-11', alex.id, { today: '2026-12-01' }).ok, false); // empty
+  fillMonth(s, alex, core);
+  const sub = S.submitPeriod(s, alex.id, '2026-11', alex.id, { today: '2026-12-01' });
+  assert.equal(sub.ok, true, JSON.stringify(sub.issues));
+  assert.equal(S.lockPeriod(s, alex.id, '2026-11', alex, { today: '2026-12-01' }).ok, false);
+  const lock = S.lockPeriod(s, alex.id, '2026-11', sam, { today: '2026-12-01' });
+  assert.equal(lock.ok, true);
+  const e = s.entries[0];
+  assert.equal(e.frozen.derivedTag, 'R&D');
+  assert.equal(e.frozen.qualificationVersion, 1);
+  assert.equal(S.deleteEntry(s, e.id, alex.id).ok, false);
+  const add = S.saveEntry(s, { person: alex.id, date: '2026-11-30', start: '17:00', end: '18:00', projectId: core.id, itemKey: 'PLAT-1', description: 'More', override: '' }, alex.id, { today: '2026-12-01' });
+  assert.ok(add.issues.some((i) => i.code === 'locked'));
+  assert.equal(S.reopenPeriod(s, alex.id, '2026-11', sam, '').ok, false);
+  assert.equal(S.reopenPeriod(s, alex.id, '2026-11', sam, 'Missed an entry').ok, true);
+  assert.equal(s.periods[0].amendments.length, 1);
+  assert.equal(s.entries[0].frozen, undefined);
+});
+
+test('submit blocked by a missing weekday and by pending entries', () => {
+  const { s, alex, core } = setup();
+  fillMonth(s, alex, core);
+  const missing = s.entries.find((e) => e.date === '2026-11-10');
+  s.entries = s.entries.filter((e) => e !== missing);
+  let r = S.submitPeriod(s, alex.id, '2026-11', alex.id, { today: '2026-12-01' });
+  assert.equal(r.ok, false);
+  assert.ok(r.checks.blockers.some((b) => b.code === 'missing' && b.dates.includes('2026-11-10')));
+  s.entries.push({ ...missing, itemKey: 'PLAT-3', parkPending: true });
+  r = S.submitPeriod(s, alex.id, '2026-11', alex.id, { today: '2026-12-01' });
+  assert.equal(r.ok, false);
+  assert.ok(r.checks.blockers.some((b) => b.code === 'pending'));
+});
+
+test('warnings need acknowledgement (under 7h day)', () => {
+  const { s, alex, core } = setup();
+  fillMonth(s, alex, core);
+  const e = s.entries.find((x) => x.date === '2026-11-10');
+  e.end = '14:00';
+  let r = S.submitPeriod(s, alex.id, '2026-11', alex.id, { today: '2026-12-01' });
+  assert.equal(r.ok, false);
+  assert.equal(r.needsAck, true);
+  r = S.submitPeriod(s, alex.id, '2026-11', alex.id, { today: '2026-12-01', ackWarnings: true });
+  assert.equal(r.ok, true);
+});
+
+test('timer stop returns a draft and does not save', () => {
+  const { s, alex, core } = setup();
+  const t0 = new Date('2026-11-30T09:00:00');
+  assert.equal(S.startTimer(s, { person: alex.id, projectId: core.id, itemKey: 'PLAT-1', description: 'x' }, t0).ok, true);
+  assert.equal(S.startTimer(s, { person: alex.id, projectId: core.id }, t0).ok, false);
+  const pad = (n) => String(n).padStart(2, '0');
+  const r = S.stopTimer(s, new Date('2026-11-30T10:30:00'), { localDate: (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, localTime: (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}` });
+  assert.equal(r.ok, true);
+  assert.equal(r.draft.start, '09:00');
+  assert.equal(r.draft.end, '10:30');
+  assert.equal(r.overran, false);
+  assert.equal(s.entries.length, 0);
+  assert.equal(s.timer, null);
+});
+
+test('export and import round trip, and bad input is rejected', () => {
+  const { s } = setup();
+  const r = S.importJSON(S.exportJSON(s));
+  assert.equal(r.ok, true);
+  assert.equal(r.state.items.length, s.items.length);
+  assert.equal(S.importJSON('nope').ok, false);
+  assert.equal(S.importJSON('{"a":1}').ok, false);
+  assert.equal(S.importJSON(JSON.stringify({ schemaVersion: 99 })).ok, false);
+});
+
+test('audit trail records changes', () => {
+  const { s, alex, base } = setup();
+  const before = s.audit.length;
+  const r = S.saveEntry(s, base, alex.id, { today: TODAY });
+  S.saveEntry(s, { ...r.entry, description: 'Edited' }, alex.id, { today: TODAY });
+  S.deleteEntry(s, r.entry.id, alex.id);
+  const acts = s.audit.slice(before).map((a) => a.action);
+  assert.deepEqual(acts, ['create', 'update', 'delete']);
+  assert.equal(s.audit.at(-1).before.description, 'Edited');
+});
