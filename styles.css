@@ -1,0 +1,7 @@
+body { font: 16px/1.5 system-ui, sans-serif; max-width: 52rem; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; }
+form { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: 1rem; }
+input, select, button { padding: .4rem .6rem; font: inherit; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: .3rem .5rem; border-bottom: 1px solid #ddd; }
+.muted { color: #666; }
+.error { color: #b00020; min-height: 1.5em; }
