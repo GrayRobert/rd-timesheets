@@ -31,9 +31,18 @@ This project is built with heavy AI assistance, including the specs and the code
 
 ## Current state
 
-- Static page with a minimal entry form and live validation against an in-memory model.
-- No persistence yet (Phase 1 adds JSON export and import, Phase 2 adds Google Sheets).
-- No LLM integration yet.
+Phase 1 is built and usable on one device:
+
+- Timer and manual entry. Stopping a timer opens a prefilled entry so the rules run before anything is stored.
+- Five categories only (R&D, Non-R&D, Interruption, Lunch, Off). The project decides the category and the billable flag. Lunch and leave are first-class.
+- R&D-eligible projects need a work item. Qualification lives on the work item (engineer proposes, reviewer decides, versioned). Entries inherit the outcome.
+- Live validation at entry time: overlaps, duplicates, midnight crossings, future dates, weekend and leave-day entries (need a reason), daily totals, one lunch per day.
+- Roster, leave (generates the Off entry) and public holidays.
+- Submit, review and lock periods, with an append-only audit trail and recorded reopen amendments.
+- JSON export and import, entries CSV export (with a formula guard), local persistence in the browser.
+- Unit tests with `node --test`.
+
+Not yet: Google Sheets sync and the generated report (Phase 2), LLM suggestions, decided-cases library UI and evidence pack (Phase 3). Roles on this device are a convenience, not access control.
 
 ## Run locally
 
@@ -43,7 +52,9 @@ Any static server works:
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000. It is plain ES modules, no build step.
+Then open http://localhost:8000. It is plain ES modules, no build step. Run the tests with `node --test`.
+
+On a phone: serve it from a computer on the same network and open that address, or enable GitHub Pages once the repo is public.
 
 ## Disclaimer
 
