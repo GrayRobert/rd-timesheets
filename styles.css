@@ -140,3 +140,8 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .moresheet .morerow .ic { font-size:1.2rem; width:1.4rem; text-align:center; }
 .moresheet .morerow.active { color:var(--brand); font-weight:600; border-color:var(--brand); }
 .moresheet .morecancel { justify-content:center; text-align:center; display:flex; align-items:center; color:var(--muted); margin-bottom:calc(.2rem + env(safe-area-inset-bottom)); }
+.rline { display:grid; grid-template-columns:1fr 4.2rem 4.6rem 3.6rem; gap:.3rem; padding:.3rem 0; border-top:1px solid var(--line); font-size:.88rem; align-items:baseline; }
+.rline.rhead { border-top:0; color:var(--muted); font-size:.72rem; text-transform:uppercase; letter-spacing:.04em; }
+.rline.strong { font-weight:700; } .rline .rn { text-align:right; font-variant-numeric:tabular-nums; } .rline .rl { overflow-wrap:anywhere; }
+.btnlink { display:inline-flex; align-items:center; min-height:44px; padding:0 1rem; border:1px solid var(--line); border-radius:.6rem; color:var(--brand); text-decoration:none; background:#fff; }
+.signed { font-size:.85rem; max-width:9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
