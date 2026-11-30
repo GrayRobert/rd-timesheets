@@ -21,7 +21,7 @@ nav button.active { color:var(--brand); font-weight:600; }
 .moremenu button.active { color:var(--brand); }
 .dot { background:var(--stop); color:#fff; border-radius:1rem; font-size:.65rem; padding:0 .35rem; position:absolute; top:5px; left:calc(50% + 6px); }
 @media (min-width:820px) {
-  nav.bottom, .moremenu { display:none; }
+  nav.bottom, .moresheet { display:none; }
   nav.side { display:flex; flex-direction:column; position:fixed; top:0; bottom:0; left:0; width:13rem; background:#fff; border-right:1px solid var(--line); padding:1rem .6rem; gap:.15rem; }
   nav.side .brand { font-weight:700; color:var(--brand); padding:.2rem .7rem 1rem; font-size:1.05rem; }
   nav.side button { flex-direction:row; justify-content:flex-start; gap:.7rem; padding:.55rem .8rem; border-radius:.5rem; font-size:.95rem; min-height:42px; }
@@ -132,3 +132,11 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .sheet, .kebab .menu { overscroll-behavior:contain; will-change:transform; }
 .sheet::before { padding:.5rem 0; background-clip:content-box; box-sizing:content-box; width:2.6rem; height:.3rem; margin:0 auto; touch-action:none; }
 .kebab .menu::before { touch-action:none; }
+
+/* More: bottom action sheet, same pattern as the entry Edit/Delete sheet */
+.moresheet-rows { padding:.4rem .1rem 0; }
+.moresheet button { width:100%; min-height:52px; font-size:1.05rem; padding:.8rem 1rem; border-radius:.7rem; background:#fff; border:1px solid var(--line); margin:.2rem 0; color:var(--ink); }
+.moresheet .morerow { flex-direction:row; justify-content:flex-start; gap:.8rem; text-align:left; display:flex; align-items:center; }
+.moresheet .morerow .ic { font-size:1.2rem; width:1.4rem; text-align:center; }
+.moresheet .morerow.active { color:var(--brand); font-weight:600; border-color:var(--brand); }
+.moresheet .morecancel { justify-content:center; text-align:center; display:flex; align-items:center; color:var(--muted); margin-bottom:calc(.2rem + env(safe-area-inset-bottom)); }
