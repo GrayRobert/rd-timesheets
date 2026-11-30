@@ -1,0 +1,118 @@
+// Sync model. Each record type becomes a tab. Rows carry readable columns plus a `json` column with the
+// full record and a `stamp` column (last-change time). Values are written RAW so nothing is parsed as a formula.
+// Merge is last-write-wins per row on stamp. Deleted rows do not propagate (documented limitation).
+import { migrate } from './store.js';
+import { entryMinutes } from './validate.js';
+
+export const TABS = ['People', 'Projects', 'Items', 'Entries', 'Leave', 'Holidays', 'Periods', 'Audit'];
+const KEYS = { People: 'id', Projects: 'id', Items: 'key', Entries: 'id', Leave: 'id', Holidays: 'date', Periods: 'id', Audit: 'id' };
+const LISTS = { People: 'people', Projects: 'projects', Items: 'items', Entries: 'entries', Leave: 'leave', Holidays: 'holidays', Periods: 'periods', Audit: 'audit' };
+
+export function stamp(rec) {
+  return [rec.updatedAt, rec.createdAt, rec.approvedAt, rec.submittedAt, rec.ts, rec.qualification && rec.qualification.decidedAt, rec.proposal && rec.proposal.at,
+    ...(rec.amendments || []).map((a) => a.at), ...(rec.challenges || []).map((c) => c.at)].filter(Boolean).sort().pop() || '';
+}
+
+const READABLE = {
+  People: ['id', 'name', 'email', 'role', 'fte'],
+  Projects: ['id', 'name', 'category', 'billable', 'archived'],
+  Items: ['key', 'title', 'projectId'],
+  Entries: ['id', 'person', 'date', 'start', 'end', 'projectId', 'itemKey', 'description'],
+  Leave: ['id', 'person', 'date', 'type', 'hours'],
+  Holidays: ['date', 'name'],
+  Periods: ['id', 'person', 'month', 'status'],
+  Audit: ['id', 'ts', 'actor', 'action', 'kind', 'refId'],
+};
+
+export function stateToTables(state) {
+  const t = {};
+  for (const tab of TABS) {
+    const cols = READABLE[tab];
+    const head = [...cols, ...(tab === 'Entries' ? ['minutes'] : []), 'stamp', 'json'];
+    const rows = state[LISTS[tab]].map((r) => [...cols.map((c) => (r[c] === undefined || r[c] === null ? '' : typeof r[c] === 'object' ? JSON.stringify(r[c]) : r[c])), ...(tab === 'Entries' ? [entryMinutes(r)] : []), stamp(r), JSON.stringify(r)]);
+    t[tab] = [head, ...rows];
+  }
+  t.Settings = [['json'], [JSON.stringify(state.settings)]];
+  return t;
+}
+
+export function tablesToRecords(tables) {
+  const out = {};
+  for (const tab of TABS) {
+    const rows = tables[tab] || [];
+    const head = rows[0] || [];
+    const ji = head.indexOf('json');
+    out[LISTS[tab]] = ji < 0 ? [] : rows.slice(1).map((r) => { try { return JSON.parse(r[ji]); } catch { return null; } }).filter(Boolean);
+  }
+  const s = tables.Settings && tables.Settings[1] && tables.Settings[1][0];
+  if (s) { try { out.settings = JSON.parse(s); } catch { /* keep local */ } }
+  return out;
+}
+
+// Merge remote records into local state. Returns counts. Newer stamp wins; ties keep local.
+export function mergeRecords(state, remote) {
+  const res = { added: 0, updated: 0, conflicts: 0 };
+  for (const tab of TABS) {
+    const list = LISTS[tab]; const key = KEYS[tab];
+    const local = new Map(state[list].map((r) => [r[key], r]));
+    for (const r of remote[list] || []) {
+      const mine = local.get(r[key]);
+      if (!mine) { state[list].push(r); res.added++; continue; }
+      if (JSON.stringify(mine) === JSON.stringify(r)) continue;
+      if (tab === 'Audit') continue;
+      if (stamp(r) > stamp(mine)) { const i = state[list].indexOf(mine); state[list][i] = r; res.updated++; res.conflicts++; }
+    }
+  }
+  state.audit.sort((a, b) => a.ts.localeCompare(b.ts));
+  return res;
+}
+
+export function fromRemoteState(raw) { return migrate(raw); }
+
+// ---- Google Sheets REST calls. `token` is an in-memory access token. ----
+const API = 'https://sheets.googleapis.com/v4/spreadsheets';
+async function call(token, url, opts = {}) {
+  const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
+  if (!r.ok) {
+    let m = ''; try { m = (await r.json()).error.message; } catch { /* ignore */ }
+    const err = new Error(`Google said ${r.status}${m ? `: ${m}` : ''}`); err.status = r.status; throw err;
+  }
+  return r.json();
+}
+const q = (tab) => `'${tab}'`;
+
+export async function createSheet(token, title, tabs) {
+  const j = await call(token, API, { method: 'POST', body: JSON.stringify({ properties: { title }, sheets: tabs.map((t) => ({ properties: { title: t } })) }) });
+  return { id: j.spreadsheetId, url: j.spreadsheetUrl };
+}
+
+async function ensureTabs(token, id, tabs) {
+  const meta = await call(token, `${API}/${id}?fields=sheets.properties.title`);
+  const have = new Set(meta.sheets.map((s) => s.properties.title));
+  const add = tabs.filter((t) => !have.has(t));
+  if (add.length) await call(token, `${API}/${id}:batchUpdate`, { method: 'POST', body: JSON.stringify({ requests: add.map((t) => ({ addSheet: { properties: { title: t } } })) }) });
+}
+
+export async function readMeta(token, id) {
+  try {
+    const j = await call(token, `${API}/${id}/values/${encodeURIComponent(q('Meta') + '!A1:B3')}?valueRenderOption=UNFORMATTED_VALUE`);
+    const v = j.values || [];
+    return { rev: Number((v[0] || [])[1]) || 0, at: (v[1] || [])[1] || '', by: (v[2] || [])[1] || '' };
+  } catch (e) { if (e.status === 400 || e.status === 404) return { rev: 0, at: '', by: '' }; throw e; }
+}
+
+export async function readTables(token, id) {
+  const ranges = [...TABS, 'Settings'].map((t) => `ranges=${encodeURIComponent(q(t))}`).join('&');
+  const j = await call(token, `${API}/${id}/values:batchGet?${ranges}&valueRenderOption=UNFORMATTED_VALUE`);
+  const out = {};
+  [...TABS, 'Settings'].forEach((t, i) => { out[t] = (j.valueRanges[i].values || []).map((r) => r.map(String)); });
+  return out;
+}
+
+export async function writeTables(token, id, tables, extraTabs = {}, meta = {}) {
+  const all = { ...tables, ...extraTabs, Meta: [['revision', meta.rev || 0], ['updated', meta.at || ''], ['by', meta.by || '']] };
+  const names = Object.keys(all);
+  await ensureTabs(token, id, names);
+  await call(token, `${API}/${id}/values:batchClear`, { method: 'POST', body: JSON.stringify({ ranges: names.map(q) }) });
+  await call(token, `${API}/${id}/values:batchUpdate`, { method: 'POST', body: JSON.stringify({ valueInputOption: 'RAW', data: names.map((n) => ({ range: `${q(n)}!A1`, values: all[n].map((r) => r.map((c) => (typeof c === 'string' && c.length > 49000 ? c.slice(0, 49000) : c))) })) }) });
+}

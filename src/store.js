@@ -19,6 +19,7 @@ export function createState() {
     periods: [],
     audit: [],
     timer: null,
+    sync: null,
   };
 }
 
@@ -58,13 +59,38 @@ const nowIso = (now) => now.toISOString();
 
 // ---- people, projects, items, leave, holidays ----
 
-export function addPerson(state, { name, role = 'engineer', fte = 1 }, actor) {
+export function addPerson(state, { name, role = 'engineer', fte = 1, email = '' }, actor) {
   name = (name || '').trim();
+  email = (email || '').trim().toLowerCase();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, issues: [{ level: 'error', msg: 'That email address does not look right.' }] };
+  if (email && state.people.some((p) => p.email === email)) return { ok: false, issues: [{ level: 'error', msg: 'Another person already has that email.' }] };
   if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Name is required.' }] };
   if (!['engineer', 'reviewer'].includes(role)) return { ok: false, issues: [{ level: 'error', msg: 'Role must be engineer or reviewer.' }] };
-  const p = { id: newId('p'), name, role, fte: Number(fte) || 1 };
+  const p = { id: newId('p'), name, role, fte: Number(fte) || 1, ...(email ? { email } : {}) };
   state.people.push(p);
   audit(state, actor, 'create', 'person', p.id, null, p);
+  return { ok: true, person: p };
+}
+
+// Changing a role or email. When someone is signed in, only a reviewer may do it (`by` is the signed-in person).
+export function updatePerson(state, id, { email, role }, by, actor) {
+  const p = state.people.find((x) => x.id === id);
+  if (!p) return { ok: false, issues: [{ level: 'error', msg: 'Unknown person.' }] };
+  if (by !== undefined && (!by || by.role !== 'reviewer')) return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can change people.' }] };
+  const before = clone(p);
+  if (email !== undefined) {
+    const e = (email || '').trim().toLowerCase();
+    if (e && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return { ok: false, issues: [{ level: 'error', msg: 'That email address does not look right.' }] };
+    if (e && state.people.some((x) => x.id !== id && x.email === e)) return { ok: false, issues: [{ level: 'error', msg: 'Another person already has that email.' }] };
+    if (e) p.email = e; else delete p.email;
+  }
+  if (role !== undefined) {
+    if (!['engineer', 'reviewer'].includes(role)) return { ok: false, issues: [{ level: 'error', msg: 'Role must be engineer or reviewer.' }] };
+    if (p.role === 'reviewer' && role !== 'reviewer' && state.people.filter((x) => x.role === 'reviewer').length < 2) return { ok: false, issues: [{ level: 'error', msg: 'Keep at least one reviewer.' }] };
+    p.role = role;
+  }
+  p.updatedAt = new Date().toISOString();
+  audit(state, actor, 'update', 'person', id, before, clone(p));
   return { ok: true, person: p };
 }
 

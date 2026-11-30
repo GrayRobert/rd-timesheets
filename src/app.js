@@ -9,12 +9,15 @@ import { itemsView } from './ui/items.js';
 import { reviewView } from './ui/review.js';
 import { setupView } from './ui/setup.js';
 import { dataView } from './ui/data.js';
+import { reportView } from './ui/report.js';
+import { session } from './auth.js';
+import { addPerson } from './store.js';
 import { demoState } from './demo.js';
 import { initSheetDrag } from './ui/sheetdrag.js';
 
 const ACTOR_KEY = 'rdts.actor';
-const TABS = [['time', 'Timer', '◷'], ['timesheet', 'Timesheet', '▦'], ['items', 'Items', '◈'], ['review', 'Review', '✓'], ['setup', 'Setup', '⚙'], ['data', 'Data', '⇅']];
-const MORE = ['setup', 'data'];
+const TABS = [['time', 'Timer', '◷'], ['timesheet', 'Timesheet', '▦'], ['items', 'Items', '◈'], ['review', 'Review', '✓'], ['setup', 'Setup', '⚙'], ['report', 'Report', '▤'], ['data', 'Data', '⇅']];
+const MORE = ['report', 'setup', 'data'];
 
 let state = load();
 const ui = { route: (location.hash || '#time').slice(1), date: todayLocal(), month: monthOf(todayLocal()), actor: localStorage.getItem(ACTOR_KEY) || '', draft: null, draftNote: '', editing: null, manual: false, more: false, quick: null };
@@ -30,13 +33,16 @@ const ctx = {
   get state() { return state; },
   ui,
   today: () => todayLocal(),
-  actor: () => state.people.find((p) => p.id === ui.actor) || null,
+  get signedInAs() { return session().signedIn ? session().email : ''; },
+  actor: () => (ctx.signedInAs ? state.people.find((p) => p.email === ctx.signedInAs) || null : state.people.find((p) => p.id === ui.actor) || null),
   actorId: () => ui.actor,
   derive: (e) => deriveEntry(state, e),
   minutes: (e) => entryMinutes(e),
   save: () => { save(state); },
   commit() { state.stoppedDraft = ui.draft && ui.draft.source === 'timer' ? ui.draft : null; save(state); render(); },
   rerender: () => render(),
+  onSignedIn(email) { const p = state.people.find((x) => x.email === email); if (p) { ui.actor = p.id; ui.draft = null; ui.editing = null; } toastMsg(`Signed in as ${email}.`); render(); },
+  onSignedOut() { render(); },
   go(route) { ui.route = route; location.hash = route; render(); },
   setActor(id) { ui.actor = id; localStorage.setItem(ACTOR_KEY, id); },
   replaceState(s) { state = s; ui.draft = null; ui.editing = null; ui.actor = (s.people[0] && s.people[0].id) || ''; localStorage.setItem(ACTOR_KEY, ui.actor); save(state); render(); },
@@ -45,6 +51,16 @@ const ctx = {
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 3500);
   },
 };
+
+const toastMsg = (t) => ctx.toast(t);
+
+function unmatched(email) {
+  const first = !state.people.length;
+  return h('section', { class: 'card' }, h('h2', {}, 'Signed in'),
+    h('p', {}, `You are signed in as ${email}, which is not on the team list yet.`),
+    first ? h('p', { class: 'muted' }, 'Nobody is set up yet. You can add yourself as the first reviewer.') : h('p', { class: 'muted' }, 'Ask a reviewer to add your email on the Setup tab. Until then you cannot record time or review.'),
+    first ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { const r = addPerson(state, { name: email.split('@')[0], role: 'reviewer', email }, 'setup'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } } }, 'Add me as reviewer')) : null);
+}
 
 function onboarding() {
   return h('section', { class: 'card' },
@@ -55,15 +71,18 @@ function onboarding() {
 }
 
 function render() {
-  if (ui.actor && !ctx.actor()) ui.actor = '';
-  if (!ui.actor && state.people[0]) ctx.setActor(state.people[0].id);
+  if (!ctx.signedInAs) {
+    if (ui.actor && !ctx.actor()) ui.actor = '';
+    if (!ui.actor && state.people[0]) ctx.setActor(state.people[0].id);
+  }
   const actor = ctx.actor();
+  const email = ctx.signedInAs;
   const picker = h('select', { 'aria-label': 'Acting as', onChange: (ev) => { ctx.setActor(ev.target.value); ui.draft = null; ui.editing = null; render(); } },
     state.people.map((p) => h('option', { value: p.id, selected: p.id === ui.actor }, `${p.name}`)));
-  const views = { time: timeView, timesheet: timesheetView, items: itemsView, review: reviewView, setup: setupView, data: dataView };
+  const views = { time: timeView, timesheet: timesheetView, items: itemsView, review: reviewView, report: reportView, setup: setupView, data: dataView };
   const needsActor = ['time', 'timesheet', 'items', 'review'].includes(ui.route);
   let body;
-  try { body = needsActor && !actor ? onboarding() : views[ui.route](ctx); } catch (err) { console.error(err); body = h('p', { class: 'err-text' }, `Something went wrong: ${err.message}`); }
+  try { body = needsActor && !actor ? (email ? unmatched(email) : onboarding()) : views[ui.route](ctx); } catch (err) { console.error(err); body = h('p', { class: 'err-text' }, `Something went wrong: ${err.message}`); }
   const pendingCount = state.items.filter((i) => i.proposal).length + state.periods.filter((p) => p.status === 'submitted').length;
   const badge = (k) => (k === 'review' && pendingCount ? h('span', { class: 'dot' }, String(pendingCount)) : null);
   const tabBtn = (k, l, ic, cls = '') => h('button', { class: `${cls}${k === ui.route ? ' active' : ''}`, 'aria-current': k === ui.route ? 'page' : null, onClick: () => { ui.more = false; ctx.go(k); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'tl' }, l), badge(k));
@@ -83,7 +102,7 @@ function render() {
     side,
     h('div', { class: 'content' },
       h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title),
-        state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
+        email ? h('div', { class: 'who' }, h('span', { class: 'signed', title: email }, actor ? actor.name : email), actor ? h('span', { class: 'role' }, actor.role) : null) : state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
       h('main', {}, body)),
     bottom, moreMenu || '', toastEl);
 }
