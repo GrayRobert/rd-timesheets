@@ -192,6 +192,31 @@ test('timer stop returns a draft and does not save', () => {
   assert.equal(s.timer, null);
 });
 
+test('timer stopped inside its start minute still yields a valid draft', () => {
+  const { s, alex, core } = setup();
+  const pad = (n) => String(n).padStart(2, '0');
+  const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const localTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  assert.equal(S.startTimer(s, { person: alex.id, projectId: core.id, itemKey: 'PLAT-1', description: 'Db upgrade' }, new Date('2026-11-30T18:55:10')).ok, true);
+  const r = S.stopTimer(s, new Date('2026-11-30T18:55:40'), { localDate, localTime });
+  assert.equal(r.ok, true);
+  assert.equal(r.draft.start, '18:55');
+  assert.equal(r.draft.end, '18:56');
+  const issues = validateEntry(s, { ...r.draft, parkPending: true }, { today: '2026-11-30' });
+  assert.ok(!issues.some((i) => i.code === 'midnight' || i.code === 'time'));
+});
+
+test('timer stopped at 23:59 in its start minute stays inside the day', () => {
+  const { s, alex, core } = setup();
+  const pad = (n) => String(n).padStart(2, '0');
+  const localDate = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const localTime = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  assert.equal(S.startTimer(s, { person: alex.id, projectId: core.id, itemKey: 'PLAT-1', description: 'late' }, new Date('2026-11-30T23:59:05')).ok, true);
+  const r = S.stopTimer(s, new Date('2026-11-30T23:59:50'), { localDate, localTime });
+  assert.equal(r.draft.start, '23:58');
+  assert.equal(r.draft.end, '23:59');
+});
+
 test('export and import round trip, and bad input is rejected', () => {
   const { s } = setup();
   const r = S.importJSON(S.exportJSON(s));
