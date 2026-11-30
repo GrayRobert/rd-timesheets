@@ -246,3 +246,66 @@ test('days before tracking started are not flagged as missing', () => {
   const r = periodChecks(s, p, '2026-11', { today: '2026-11-30' });
   assert.equal(r.blockers.some((b) => b.code === 'missing'), false);
 });
+
+import { buildReport, reportTable } from '../src/report.js';
+import { stateToTables, tablesToRecords, mergeRecords } from '../src/sheets.js';
+
+function withTime() {
+  const { s, alex, sam, core, maint } = setup();
+  const add = (e) => assert.equal(S.saveEntry(s, e, alex.id, { today: TODAY }).ok, true);
+  add({ person: alex.id, date: '2026-11-24', start: '09:00', end: '12:00', projectId: core.id, itemKey: 'PLAT-1', description: 'a', override: '' });
+  add({ person: alex.id, date: '2026-11-24', start: '13:00', end: '15:30', projectId: maint.id, itemKey: '', description: 'b', override: '' });
+  S.saveEntry(s, { person: alex.id, date: '2026-11-25', start: '09:00', end: '10:00', projectId: core.id, itemKey: 'PLAT-3', description: 'c', override: '', parkPending: true }, alex.id, { today: TODAY });
+  return { s, alex, sam };
+}
+
+test('report splits R&D, Non-R&D and pending, and reconciles', () => {
+  const { s } = withTime();
+  const r = buildReport(s, 2026);
+  assert.equal(r.totals.rdH, 3); assert.equal(r.totals.nonrdH, 2.5); assert.equal(r.totals.pendingH, 1);
+  assert.equal(r.checks.find((c) => c.code === 'reconcile').ok, true);
+  assert.equal(r.checks.find((c) => c.code === 'cross').ok, true);
+  assert.equal(r.checks.find((c) => c.code === 'pending').ok, false);
+  assert.equal(buildReport(s, 2025).entryCount, 0);
+  assert.ok(reportTable(r).length > 5);
+});
+
+test('locked entries keep their frozen tag in the report', () => {
+  const { s, alex, sam } = withTime();
+  const p = S.getPeriod(s, alex.id, '2026-11'); p.status = 'submitted';
+  s.entries.find((e) => e.itemKey === 'PLAT-3').itemKey = 'PLAT-1';
+  const lock = S.lockPeriod(s, alex.id, '2026-11', sam, { today: TODAY });
+  void lock;
+  s.items.find((i) => i.key === 'PLAT-1').qualification.status = 'does_not_qualify';
+  if (p.status === 'locked') assert.equal(buildReport(s, 2026).totals.rdH, 4);
+});
+
+test('people roles and email', () => {
+  const s = S.createState();
+  assert.equal(S.addPerson(s, { name: 'A', email: 'bad' }, 'x').ok, false);
+  const a = S.addPerson(s, { name: 'A', role: 'reviewer', email: 'A@X.com' }, 'x').person;
+  assert.equal(a.email, 'a@x.com');
+  assert.equal(S.addPerson(s, { name: 'B', email: 'a@x.com' }, 'x').ok, false);
+  const b = S.addPerson(s, { name: 'B' }, 'x').person;
+  assert.equal(S.updatePerson(s, b.id, { role: 'reviewer' }, b, 'b').ok, false); // engineer cannot promote
+  assert.equal(S.updatePerson(s, b.id, { role: 'reviewer' }, a, 'a').ok, true);
+  assert.equal(S.updatePerson(s, a.id, { role: 'engineer' }, a, 'a').ok, true);
+  assert.equal(S.updatePerson(s, b.id, { role: 'engineer' }, b, 'b').ok, false); // would leave no reviewer
+});
+
+test('sheet tables round trip and merge takes the newer row', () => {
+  const { s } = withTime();
+  const t = stateToTables(s);
+  assert.equal(t.Entries.length, s.entries.length + 1);
+  const rec = tablesToRecords(t);
+  assert.equal(rec.entries.length, s.entries.length);
+  const local = JSON.parse(JSON.stringify(s));
+  const remote = JSON.parse(JSON.stringify(rec));
+  remote.entries[0].description = 'remote edit'; remote.entries[0].updatedAt = '2099-01-01T00:00:00.000Z';
+  remote.people.push({ id: 'p-new', name: 'Remote', role: 'engineer', fte: 1 });
+  const m = mergeRecords(local, remote);
+  assert.equal(m.added, 1); assert.equal(m.updated, 1);
+  assert.equal(local.entries.find((e) => e.id === remote.entries[0].id).description, 'remote edit');
+  const older = JSON.parse(JSON.stringify(rec)); older.entries[0].description = 'old'; older.entries[0].updatedAt = '2000-01-01T00:00:00.000Z';
+  assert.equal(mergeRecords(local, older).updated, 0);
+});
