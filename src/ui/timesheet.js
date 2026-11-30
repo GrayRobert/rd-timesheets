@@ -32,7 +32,7 @@ export function timesheetView(ctx) {
     if (t.total > state.settings.maxDayHours * 60) flags.push(chip('over', 'bad'));
     if (working && t.entries.length && t.total < state.settings.minDayHours * 60 && day < ctx.today()) flags.push(chip('under', 'warn'));
     const worked = Object.entries(t.byCategory).filter(([c]) => WORKED[c]).reduce((a, [, m]) => a + m, 0);
-    return h('tr', { class: isWeekend(day) ? 'weekend' : '', onClick: () => { ctx.ui.date = day; ctx.ui.draft = null; ctx.go('time'); } },
+    return h('tr', { class: isWeekend(day) ? 'weekend' : '', onClick: () => { ctx.ui.date = day; ctx.ui.draft = null; ctx.ui.manual = true; ctx.go('time'); } },
       h('td', {}, `${WEEKDAY_NAMES[weekday(day)]} ${day.slice(8)}`), h('td', {}, t.total ? fmtHours(t.total) : ''), h('td', {}, worked ? fmtHours(worked) : ''), h('td', {}, flags));
   });
   root.append(h('div', { class: 'card tablewrap' }, h('table', { class: 'days' },
