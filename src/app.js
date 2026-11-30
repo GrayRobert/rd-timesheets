@@ -1,46 +1,73 @@
-import { createStore, addItem, addEntry, resultFor } from './model.js';
-import { validateItem, validateEntry } from './validate.js';
+import { h } from './ui/dom.js';
+import { load, save, createState } from './store.js';
+import { deriveEntry } from './rules.js';
+import { entryMinutes } from './validate.js';
+import { todayLocal, monthOf } from './dates.js';
+import { timeView } from './ui/time.js';
+import { timesheetView } from './ui/timesheet.js';
+import { itemsView } from './ui/items.js';
+import { reviewView } from './ui/review.js';
+import { setupView } from './ui/setup.js';
+import { dataView } from './ui/data.js';
+import { demoState } from './demo.js';
 
-const store = createStore();
-const $ = (id) => document.getElementById(id);
-const errorsEl = $('errors');
+const ACTOR_KEY = 'rdts.actor';
+const TABS = [['time', 'Time'], ['timesheet', 'Timesheet'], ['items', 'Items'], ['review', 'Review'], ['setup', 'Setup'], ['data', 'Data']];
 
-function render() {
-  $('items').innerHTML = '';
-  $('entry-item').innerHTML = '';
-  for (const i of store.items) {
-    const li = document.createElement('li');
-    li.textContent = `${i.key}: ${i.title} [${i.status}]`;
-    $('items').append(li);
-    $('entry-item').append(new Option(`${i.key}: ${i.title}`, i.key));
-  }
-  const body = document.querySelector('#entries tbody');
-  body.innerHTML = '';
-  for (const e of store.entries) {
-    const tr = document.createElement('tr');
-    for (const v of [e.date, e.itemKey, e.hours, resultFor(store, e)]) {
-      const td = document.createElement('td');
-      td.textContent = v;
-      tr.append(td);
-    }
-    body.append(tr);
-  }
+let state = load();
+const ui = { route: (location.hash || '#time').slice(1), date: todayLocal(), month: monthOf(todayLocal()), actor: localStorage.getItem(ACTOR_KEY) || '', draft: null, draftNote: '', editing: null };
+if (state.stoppedDraft) { ui.draft = state.stoppedDraft; ui.date = state.stoppedDraft.date; ui.draftNote = 'You have a stopped timer to save. Check the times, then save.'; }
+if (!TABS.some(([k]) => k === ui.route)) ui.route = 'time';
+
+const app = document.getElementById('app');
+const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
+let toastTimer = null;
+
+const ctx = {
+  get state() { return state; },
+  ui,
+  today: () => todayLocal(),
+  actor: () => state.people.find((p) => p.id === ui.actor) || null,
+  actorId: () => ui.actor,
+  derive: (e) => deriveEntry(state, e),
+  minutes: (e) => entryMinutes(e),
+  save: () => { save(state); },
+  commit() { state.stoppedDraft = ui.draft && ui.draft.source === 'timer' ? ui.draft : null; save(state); render(); },
+  rerender: () => render(),
+  go(route) { ui.route = route; location.hash = route; render(); },
+  setActor(id) { ui.actor = id; localStorage.setItem(ACTOR_KEY, id); },
+  replaceState(s) { state = s; ui.draft = null; ui.editing = null; ui.actor = (s.people[0] && s.people[0].id) || ''; localStorage.setItem(ACTOR_KEY, ui.actor); save(state); render(); },
+  toast(text, bad = false) {
+    toastEl.textContent = text; toastEl.className = `toast show${bad ? ' bad' : ''}`;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { toastEl.className = 'toast'; }, 3500);
+  },
+};
+
+function onboarding() {
+  return h('section', { class: 'card' },
+    h('h2', {}, 'Welcome'),
+    h('p', {}, 'A time tracker for small software teams claiming the Irish R&D tax credit. Everything stays in this browser.'),
+    h('p', { class: 'muted' }, 'Add yourself on the Setup tab to start, or load demo data to look around.'),
+    h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => ctx.go('setup') }, 'Go to Setup'), h('button', { onClick: () => ctx.replaceState(demoState()) }, 'Load demo data')));
 }
 
-$('item-form').addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const item = Object.fromEntries(new FormData(ev.target));
-  const errors = validateItem(store, item);
-  errorsEl.textContent = errors.join(' ');
-  if (!errors.length) { addItem(store, item); ev.target.reset(); render(); }
-});
+function render() {
+  if (ui.actor && !ctx.actor()) ui.actor = '';
+  if (!ui.actor && state.people[0]) ctx.setActor(state.people[0].id);
+  const actor = ctx.actor();
+  const picker = h('select', { 'aria-label': 'Acting as', onChange: (ev) => { ctx.setActor(ev.target.value); ui.draft = null; ui.editing = null; render(); } },
+    state.people.map((p) => h('option', { value: p.id, selected: p.id === ui.actor }, `${p.name}`)));
+  const views = { time: timeView, timesheet: timesheetView, items: itemsView, review: reviewView, setup: setupView, data: dataView };
+  const needsActor = ['time', 'timesheet', 'items', 'review'].includes(ui.route);
+  let body;
+  try { body = needsActor && !actor ? onboarding() : views[ui.route](ctx); } catch (err) { console.error(err); body = h('p', { class: 'err-text' }, `Something went wrong: ${err.message}`); }
+  const pendingCount = state.items.filter((i) => i.proposal).length + state.periods.filter((p) => p.status === 'submitted').length;
+  app.replaceChildren(
+    h('header', { class: 'top' }, h('h1', {}, 'rd-timesheets'), state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
+    h('nav', { class: 'tabs' }, TABS.map(([k, l]) => h('button', { class: k === ui.route ? 'active' : '', onClick: () => ctx.go(k) }, l, k === 'review' && pendingCount ? h('span', { class: 'dot' }, String(pendingCount)) : null))),
+    h('main', {}, body), toastEl);
+}
 
-$('entry-form').addEventListener('submit', (ev) => {
-  ev.preventDefault();
-  const entry = Object.fromEntries(new FormData(ev.target));
-  const errors = validateEntry(store, entry);
-  errorsEl.textContent = errors.join(' ');
-  if (!errors.length) { addEntry(store, entry); ev.target.reset(); render(); }
-});
-
+window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (TABS.some(([k]) => k === r) && r !== ui.route) { ui.route = r; render(); } });
+window.__rdts = { ctx, getState: () => state }; // handy for debugging and tests
 render();
