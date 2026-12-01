@@ -84,6 +84,8 @@ const RENDER = {
       wz.msg = 'Reading the Sheet...';
       const t = await readTables(tok, f.id);
       if (!looksLikeTracker(t)) throw new Error('That Sheet is not an rd-timesheets tracker. Pick the one the owner shared.');
+      const nE = ctx.state.entries.length, nP = ctx.state.people.length;
+      if ((nE || nP) && !confirm(`This device already has ${nP} people and ${nE} time entries. Joining merges them into the shared Sheet, so teammates will see them. Continue?`)) throw new Error('Cancelled. Nothing was changed.');
       const rec = tablesToRecords(t);
       if (rec.settings) ctx.state.settings = { ...ctx.state.settings, ...rec.settings };
       ctx.state.sync = { sheetId: f.id, url: f.url, rev: 0, at: '' };
