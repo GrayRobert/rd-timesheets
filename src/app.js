@@ -11,7 +11,7 @@ import { setupView } from './ui/setup.js';
 import { dataView } from './ui/data.js';
 import { reportView } from './ui/report.js';
 import { session } from './auth.js';
-import { addPerson, claimPerson, claimCandidates, actorHasEntries, reassignEmail } from './store.js';
+import { addPerson, claimPerson, claimCandidates, actorHasEntries, reassignEmail, visiblePeople, canSee } from './store.js';
 import { wizardView, setWizardOpen, wizardOpen } from './ui/wizard.js';
 import { googleNeeds } from './ui/selfhost.js';
 import { shouldOpenWizard, getCompletion } from './setupflow.js';
@@ -59,19 +59,23 @@ const ctx = {
   ui,
   today: () => todayLocal(),
   get signedInAs() { return session().signedIn ? session().email : ''; },
-  // The signed-in person (by email). A signed-in reviewer may "view as" any team member (ui.viewAs, this tab only).
+  // The signed-in person (by email). A signed-in admin may view as anyone, a leader as their team (ui.viewAs, this tab only).
   realActor: () => (ctx.signedInAs ? state.people.find((p) => p.email === ctx.signedInAs) || null : null),
   actor: () => {
     if (!ctx.signedInAs) return state.people.find((p) => p.id === ui.actor) || null;
     const me = ctx.realActor();
-    const v = me && me.role === 'reviewer' && ui.viewAs && state.people.find((p) => p.id === ui.viewAs);
+    const v = me && ui.viewAs && canSee(state, me, ui.viewAs) && state.people.find((p) => p.id === ui.viewAs);
     return v || me;
   },
   actorId: () => ui.actor,
   derive: (e) => deriveEntry(state, e),
   minutes: (e) => entryMinutes(e),
+  // Viewing as someone else is read only: any change is dropped (state reloaded from the last save) so nothing is recorded under their name.
+  viewingOther: () => !!(ctx.signedInAs && ctx.realActor() && ctx.actor() && ctx.actor().id !== ctx.realActor().id),
+  revertIfViewing() { if (!ctx.viewingOther()) return false; state = load(); ctx.toast(`Read only while viewing as ${ctx.actor() ? ctx.actor().name : 'someone else'}. Switch back to yourself to make changes.`, true); render(); return true; },
   save: () => { save(state); },
-  commit() { state.stoppedDraft = ui.draft && ui.draft.source === 'timer' ? ui.draft : null; save(state); render(); },
+  commit() {
+    if (ctx.revertIfViewing()) return; state.stoppedDraft = ui.draft && ui.draft.source === 'timer' ? ui.draft : null; save(state); render(); },
   rerender: () => render(),
   onSignedIn(email) { const p = state.people.find((x) => x.email === email); if (p) { ui.actor = p.id; ui.draft = null; ui.editing = null; } ui.askedClaim = false; ui.viewAs = ''; toastMsg(`Signed in as ${email}.`); render(); },
   onSignedOut() { ui.viewAs = ''; render(); },
@@ -88,13 +92,13 @@ const toastMsg = (t) => ctx.toast(t);
 
 function unmatched(email) {
   const first = !state.people.length;
-  const noReviewer = !state.people.some((p) => p.role === 'reviewer' && p.email);
+  const noReviewer = !state.people.some((p) => p.role === 'admin' && p.email);
   const claimable = noReviewer ? state.people.filter((p) => !p.email) : [];
   return h('section', { class: 'card' }, h('h2', {}, 'Signed in'),
     h('p', {}, `You are signed in as ${email}, which is not on the team list yet.`),
-    first ? h('p', { class: 'muted' }, 'Nobody is set up yet. You can add yourself as the first reviewer.') : h('p', { class: 'muted' }, 'Ask a reviewer to add your email on the Setup tab. Until then you cannot record time or review.'),
-    first ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { const r = addPerson(state, { name: email.split('@')[0], role: 'reviewer', email }, 'setup'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } } }, 'Add me as reviewer')) : null,
-    claimable.length ? h('div', {}, h('p', { class: 'muted' }, noReviewer ? 'There is no reviewer with an email yet, so you can claim a person from the list. Claiming makes that person the reviewer and links it to your Google email.' : 'You can claim a person that has no email yet.'),
+    first ? h('p', { class: 'muted' }, 'Nobody is set up yet. You can add yourself as the first admin (owner).') : h('p', { class: 'muted' }, 'Ask an admin to add your email on the Setup tab. Until then you cannot record time or review.'),
+    first ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { const r = addPerson(state, { name: email.split('@')[0], role: 'admin', email }, 'setup'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } } }, 'Add me as reviewer')) : null,
+    claimable.length ? h('div', {}, h('p', { class: 'muted' }, noReviewer ? 'There is no admin with an email yet, so you can claim a person from the list. Claiming makes that person the admin (owner) and links it to your Google email.' : 'You can claim a person that has no email yet.'),
       h('div', { class: 'row actions' }, claimable.map((p) => h('button', { class: 'primary', onClick: () => { const r = claimPerson(state, p.id, email); if (r.ok) { ctx.setActor(p.id); ctx.commit(); ctx.toast(`Linked ${email} to ${p.name}.`); } else ctx.toast(r.issues[0].msg, true); } }, `I am ${p.name}`)))) : null);
 }
 
@@ -147,13 +151,14 @@ function render() {
     state.people.map((p) => h('option', { value: p.id, selected: p.id === ui.actor }, `${p.name}`)));
   const me = ctx.realActor();
   const viewPicker = h('select', { 'aria-label': 'Viewing as', onChange: (ev) => { ui.viewAs = ev.target.value === (me && me.id) ? '' : ev.target.value; ui.draft = null; ui.editing = null; render(); } },
-    state.people.map((p) => h('option', { value: p.id, selected: p.id === (actor && actor.id) }, p.id === (me && me.id) ? `${p.name} (me)` : p.name)));
+    visiblePeople(state, me).map((p) => h('option', { value: p.id, selected: p.id === (actor && actor.id) }, p.id === (me && me.id) ? `${p.name} (me)` : p.name)));
   const views = { time: timeView, timesheet: timesheetView, items: itemsView, review: reviewView, report: reportView, setup: setupView, data: dataView };
   const needsActor = ['time', 'timesheet', 'items', 'review'].includes(ui.route);
   let body;
   try { body = needsActor && !actor ? (email ? unmatched(email) : onboarding()) : views[ui.route](ctx); }
   catch (err) { console.error(err); body = h('p', { class: 'err-text' }, `Something went wrong: ${err.message}`); }
   if (ui.route === 'time' && actor && body && body.prepend) { const n = claimNote(); if (n) body.prepend(n); }
+  if (ctx.viewingOther() && body && body.prepend) body.prepend(h('section', { class: 'card notice' }, h('p', {}, `Viewing ${actor.name}. This is read only.`), h('div', { class: 'row actions' }, h('button', { onClick: () => { ui.viewAs = ''; render(); } }, 'Back to me'))));
   const pendingCount = state.items.filter((i) => i.proposal).length + state.periods.filter((p) => p.status === 'submitted').length;
   const badge = (k) => (k === 'review' && pendingCount ? h('span', { class: 'dot' }, String(pendingCount)) : null);
   const tabBtn = (k, l, ic, cls = '') => h('button', { class: `${cls}${k === ui.route ? ' active' : ''}`, 'aria-current': k === ui.route ? 'page' : null, onClick: () => { ui.more = false; ctx.go(k); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'tl' }, l), badge(k));
@@ -179,7 +184,7 @@ function render() {
     side,
     h('div', { class: 'content' },
       h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title), syncEl,
-        email ? (me && me.role === 'reviewer' ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Viewing as'), viewPicker, actor ? h('span', { class: 'role' }, actor.role) : null, claimInfo() ? h('button', { class: 'switchlink', type: 'button', onClick: (ev) => { ev.preventDefault(); ui.claim = true; render(); } }, 'Not me?') : null) : h('div', { class: 'who' }, h('span', { class: 'signed', title: email }, actor ? actor.name : email), actor ? h('span', { class: 'role' }, actor.role) : null, claimInfo() ? h('button', { class: 'switchlink', onClick: () => { ui.claim = true; render(); } }, 'Not me?') : null)) : state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
+        email ? (me && visiblePeople(state, me).length > 1 ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Viewing as'), viewPicker, actor ? h('span', { class: 'role' }, actor.team ? `${actor.role} · ${actor.team}` : actor.role) : null, claimInfo() ? h('button', { class: 'switchlink', type: 'button', onClick: (ev) => { ev.preventDefault(); ui.claim = true; render(); } }, 'Not me?') : null) : h('div', { class: 'who' }, h('span', { class: 'signed', title: email }, actor ? actor.name : email), actor ? h('span', { class: 'role' }, actor.team ? `${actor.role} · ${actor.team}` : actor.role) : null, claimInfo() ? h('button', { class: 'switchlink', onClick: () => { ui.claim = true; render(); } }, 'Not me?') : null)) : state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.team ? `${actor.role} · ${actor.team}` : actor.role) : null) : null),
       h('main', {}, body)),
     bottom, moreMenu || '', claimSheet() || '', reconnectSheet || '', wizardView(ctx) || '', toastEl);
 }
