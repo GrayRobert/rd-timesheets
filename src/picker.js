@@ -1,7 +1,7 @@
 // Google Picker: lets a teammate choose the owner's shared Sheet. A file picked this way falls under drive.file.
 // Needs an API key (restricted to this site and the Picker API) and the Picker API enabled in the same Cloud project.
 const KEY_STORE = 'rdts.pickerKey';
-const DEFAULT_API_KEY = '';
+const DEFAULT_API_KEY = 'AIzaSyBWS6A54zWm4YdDqiZTDpljl_ci53qP-9I'; // public browser key, restricted to this site and the Picker API
 const APP_ID = '704900007464'; // Cloud project number (first part of the client ID)
 
 export const getApiKey = () => localStorage.getItem(KEY_STORE) || DEFAULT_API_KEY;
