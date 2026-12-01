@@ -25,7 +25,10 @@ function dayLabel(date, today) {
 export function timeView(ctx) {
   if (tick) { clearInterval(tick); tick = null; }
   const { state } = ctx;
-  const actor = ctx.actor();
+  const actor = ctx.subject();
+  const me = ctx.actor();
+  const mine = !!(me && actor && me.id === actor.id);
+  const by = ctx.actorId();
   const root = h('div', { class: 'tracker' });
   if (!actor) return root;
   const today = ctx.today();
@@ -33,7 +36,9 @@ export function timeView(ctx) {
 
   // ---- timer bar ----
   const bar = h('section', { class: `timerbar${running ? ' on' : ''}` });
-  if (running) {
+  if (!mine) {
+    bar.append(h('p', { class: 'muted' }, `The timer is for your own time. You can still add or fix time for ${actor.name}.`), h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { ctx.ui.manual = true; ctx.rerender(); } }, `+ Add time for ${actor.name}`)));
+  } else if (running) {
     const pr = state.projects.find((p) => p.id === running.projectId);
     const clockEl = h('div', { class: 'clock', 'aria-label': 'Elapsed time' });
     const warn = h('p', { class: 'err-text' });
@@ -123,7 +128,7 @@ export function timeView(ctx) {
       t.entries.length ? h('ul', { class: 'entries' }, t.entries.slice().sort((a, b) => (b.start || '').localeCompare(a.start || '')).map((e) => entryRow(ctx, e, actor)))
         : h('p', { class: 'empty' }, date === today ? 'Nothing tracked yet today. Type what you are working on above and press START.' : 'Nothing logged.'),
       date === today ? h('div', { class: 'dayfoot' }, h('button', { class: 'link', onClick: () => {
-        const r = saveEntry(state, lunchDraft(actor.id, date), actor.id, { today });
+        const r = saveEntry(state, lunchDraft(actor.id, date), by, { today });
         if (!r.ok) ctx.toast(r.issues.find((i) => i.level === 'error').msg, true); else { ctx.commit(); ctx.toast('Lunch added.'); }
       } }, '+ Add lunch (12:30-13:30)')) : null);
     root.append(list);
@@ -135,7 +140,7 @@ function entryRow(ctx, e, actor) {
   const d = deriveEntry(ctx.state, e);
   const per = ctx.state.periods.find((p) => p.person === e.person && e.date >= p.from && e.date <= p.to);
   const locked = per && per.status !== 'open';
-  const canResume = !ctx.state.timer && !locked && !e.leaveId && d.project && !['lunch', 'off'].includes(d.category);
+  const canResume = ctx.actor() && ctx.actor().id === e.person && !ctx.state.timer && !locked && !e.leaveId && d.project && !['lunch', 'off'].includes(d.category);
   const menu = h('details', { class: 'kebab' }, h('summary', { 'aria-label': 'More actions' }, '⋮'),
     h('div', { class: 'menu' },
       !locked && !e.leaveId ? h('button', { onClick: () => { ctx.ui.editing = e.id; ctx.rerender(); } }, 'Edit') : null,
