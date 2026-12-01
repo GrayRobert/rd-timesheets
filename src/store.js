@@ -23,8 +23,35 @@ export function createState() {
   };
 }
 
+// Roles: member sees only their own entries, leader also sees their team, admin (owner) sees everything.
+// Old data used engineer and reviewer: engineer becomes member, reviewer becomes admin.
+export const ROLES = ['member', 'leader', 'admin'];
+export const normRole = (r) => (r === 'reviewer' ? 'admin' : r === 'engineer' ? 'member' : ROLES.includes(r) ? r : 'member');
+export const normTeam = (t) => String(t || '').trim();
+const sameTeam = (a, b) => !!normTeam(a.team) && normTeam(a.team).toLowerCase() === normTeam(b.team).toLowerCase();
+// Who this person may see: admin everyone, leader themselves and their team, member only themselves.
+export function visiblePeople(state, viewer) {
+  if (!viewer) return [];
+  if (viewer.role === 'admin') return state.people.slice();
+  if (viewer.role === 'leader') return state.people.filter((p) => p.id === viewer.id || sameTeam(p, viewer));
+  return state.people.filter((p) => p.id === viewer.id);
+}
+export const canSee = (state, viewer, personId) => visiblePeople(state, viewer).some((p) => p.id === personId);
+// Who may approve or return someone's period: admin for anyone, a leader for others in their team.
+export function canReview(state, reviewer, personId) {
+  if (!reviewer) return false;
+  if (reviewer.role === 'admin') return true;
+  const p = state.people.find((x) => x.id === personId);
+  return reviewer.role === 'leader' && !!p && p.id !== reviewer.id && sameTeam(p, reviewer);
+}
+export function scopedState(state, viewer) {
+  const ids = new Set(visiblePeople(state, viewer).map((p) => p.id));
+  return { ...state, people: state.people.filter((p) => ids.has(p.id)), entries: state.entries.filter((e) => ids.has(e.person)), periods: state.periods.filter((x) => ids.has(x.person)), leave: state.leave.filter((l) => ids.has(l.person)), audit: state.audit.filter((a) => ids.has(a.actor)) };
+}
+
 export function migrate(raw) {
   const s = { ...createState(), ...raw };
+  s.people = (s.people || []).map((p) => ({ ...p, role: normRole(p.role) }));
   s.settings = { ...DEFAULT_SETTINGS, ...(raw.settings || {}) };
   for (const sp of SYSTEM_PROJECTS) if (!s.projects.some((p) => p.id === sp.id)) s.projects.push({ ...sp, billable: false, archived: false });
   s.schemaVersion = SCHEMA_VERSION;
@@ -59,24 +86,24 @@ const nowIso = (now) => now.toISOString();
 
 // ---- people, projects, items, leave, holidays ----
 
-export function addPerson(state, { name, role = 'engineer', fte = 1, email = '' }, actor) {
+export function addPerson(state, { name, role = 'member', fte = 1, email = '', team = '' }, actor) {
   name = (name || '').trim();
   email = (email || '').trim().toLowerCase();
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { ok: false, issues: [{ level: 'error', msg: 'That email address does not look right.' }] };
   if (email && state.people.some((p) => p.email === email)) return { ok: false, issues: [{ level: 'error', msg: 'Another person already has that email.' }] };
   if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Name is required.' }] };
-  if (!['engineer', 'reviewer'].includes(role)) return { ok: false, issues: [{ level: 'error', msg: 'Role must be engineer or reviewer.' }] };
-  const p = { id: newId('p'), name, role, fte: Number(fte) || 1, createdAt: new Date().toISOString(), ...(email ? { email } : {}) };
+  role = normRole(role);
+  const p = { id: newId('p'), name, role, fte: Number(fte) || 1, createdAt: new Date().toISOString(), ...(email ? { email } : {}), ...(normTeam(team) ? { team: normTeam(team) } : {}) };
   state.people.push(p);
   audit(state, actor, 'create', 'person', p.id, null, p);
   return { ok: true, person: p };
 }
 
-// Changing a role or email. When someone is signed in, only a reviewer may do it (`by` is the signed-in person).
-export function updatePerson(state, id, { email, role }, by, actor) {
+// Changing a role or email. When someone is signed in, only an admin may do it (`by` is the signed-in person).
+export function updatePerson(state, id, { email, role, team }, by, actor) {
   const p = state.people.find((x) => x.id === id);
   if (!p) return { ok: false, issues: [{ level: 'error', msg: 'Unknown person.' }] };
-  if (by !== undefined && (!by || by.role !== 'reviewer')) return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can change people.' }] };
+  if (by !== undefined && (!by || by.role !== 'admin')) return { ok: false, issues: [{ level: 'error', msg: 'Only an admin can change people.' }] };
   const before = clone(p);
   if (email !== undefined) {
     const e = (email || '').trim().toLowerCase();
@@ -85,25 +112,26 @@ export function updatePerson(state, id, { email, role }, by, actor) {
     if (e) p.email = e; else delete p.email;
   }
   if (role !== undefined) {
-    if (!['engineer', 'reviewer'].includes(role)) return { ok: false, issues: [{ level: 'error', msg: 'Role must be engineer or reviewer.' }] };
-    if (p.role === 'reviewer' && role !== 'reviewer' && state.people.filter((x) => x.role === 'reviewer').length < 2) return { ok: false, issues: [{ level: 'error', msg: 'Keep at least one reviewer.' }] };
+    role = normRole(role);
+    if (p.role === 'admin' && role !== 'admin' && state.people.filter((x) => x.role === 'admin').length < 2) return { ok: false, issues: [{ level: 'error', msg: 'Keep at least one admin.' }] };
     p.role = role;
   }
+  if (team !== undefined) { if (normTeam(team)) p.team = normTeam(team); else delete p.team; }
   p.updatedAt = new Date().toISOString();
   audit(state, actor, 'update', 'person', id, before, clone(p));
   return { ok: true, person: p };
 }
 
 // Bootstrap: with no reviewer linked to an email yet, a signed-in user may claim a person that has no email.
-// The claimed person becomes the reviewer. Once any reviewer has an email, only reviewers can change people.
+// The claimed person becomes the admin (owner). Once any admin has an email, only admins can change people.
 export function claimPerson(state, id, email) {
   email = (email || '').trim().toLowerCase();
   const p = state.people.find((x) => x.id === id);
   if (!p || p.email) return { ok: false, issues: [{ level: 'error', msg: 'That person cannot be claimed.' }] };
   if (!email || state.people.some((x) => x.email === email)) return { ok: false, issues: [{ level: 'error', msg: 'That email is already linked.' }] };
-  if (state.people.some((x) => x.role === 'reviewer' && x.email)) return { ok: false, issues: [{ level: 'error', msg: 'A reviewer is already linked. Ask them to add your email.' }] };
+  if (state.people.some((x) => x.role === 'admin' && x.email)) return { ok: false, issues: [{ level: 'error', msg: 'An admin is already linked. Ask them to add your email.' }] };
   const before = clone(p);
-  p.email = email; p.role = 'reviewer'; p.updatedAt = new Date().toISOString();
+  p.email = email; p.role = 'admin'; p.updatedAt = new Date().toISOString();
   audit(state, email, 'claim', 'person', id, before, clone(p));
   return { ok: true, person: p };
 }
@@ -126,7 +154,7 @@ export function reassignEmail(state, fromId, toId) {
   const email = from.email, now = new Date().toISOString();
   const bf = clone(from), bt = clone(to);
   delete from.email; from.updatedAt = now;
-  to.email = email; to.role = from.role; to.updatedAt = now;
+  to.email = email; to.role = from.role; if (from.team) to.team = from.team; to.updatedAt = now;
   audit(state, email, 'reassign-email', 'person', from.id, bf, clone(from));
   audit(state, email, 'reassign-email', 'person', to.id, bt, clone(to));
   return { ok: true, person: to };
@@ -163,14 +191,14 @@ export function addItem(state, { key, title, projectId }, actor) {
   return { ok: true, item };
 }
 
-// An engineer proposes. A reviewer decides. A reviewer's own proposal is decided directly.
+// A member or leader proposes. An admin decides. An admin's own proposal is decided directly.
 export function proposeQualification(state, key, input, person, now = new Date()) {
   const item = state.items.find((i) => i.key === key);
   if (!item) return { ok: false, issues: [{ level: 'error', msg: 'Unknown work item.' }] };
   const issues = validateQualification(input);
   if (hasErrors(issues)) return { ok: false, issues };
   const proposal = { status: input.status, reason: (input.reason || '').trim(), answers: { ...input.answers }, by: person.id, at: nowIso(now) };
-  if (person.role === 'reviewer') return decideInternal(state, item, proposal, person, now);
+  if (person.role === 'admin') return decideInternal(state, item, proposal, person, now);
   item.proposal = proposal;
   audit(state, person.id, 'propose', 'item', key, null, proposal, now);
   return { ok: true, item };
@@ -190,7 +218,7 @@ function decideInternal(state, item, proposal, reviewer, now) {
 }
 
 export function reviewProposal(state, key, { approve, note }, reviewer, now = new Date()) {
-  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can approve or challenge.' }] };
+  if (reviewer.role !== 'admin') return { ok: false, issues: [{ level: 'error', msg: 'Only an admin can approve or challenge.' }] };
   const item = state.items.find((i) => i.key === key);
   if (!item || !item.proposal) return { ok: false, issues: [{ level: 'error', msg: 'Nothing to review.' }] };
   if (approve) return decideInternal(state, item, item.proposal, reviewer, now);
@@ -366,7 +394,7 @@ export function submitPeriod(state, person, ym, actor, { today, ackWarnings = fa
 }
 
 export function returnPeriod(state, person, ym, reviewer, note, now = new Date()) {
-  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can return a period.' }] };
+  if (!canReview(state, reviewer, person)) return { ok: false, issues: [{ level: 'error', msg: 'Only an admin or the team leader can return a period.' }] };
   const p = getPeriod(state, person, ym, false);
   if (p.status !== 'submitted') return { ok: false, issues: [{ level: 'error', msg: 'Only a submitted period can be returned.' }] };
   if (!(note || '').trim()) return { ok: false, issues: [{ level: 'error', msg: 'Say what needs fixing.' }] };
@@ -377,7 +405,7 @@ export function returnPeriod(state, person, ym, reviewer, note, now = new Date()
 
 // Locking freezes the derived tag and the qualification version on each entry.
 export function lockPeriod(state, person, ym, reviewer, { today, now = new Date() } = {}) {
-  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can approve and lock a period.' }] };
+  if (!canReview(state, reviewer, person)) return { ok: false, issues: [{ level: 'error', msg: 'Only an admin or the team leader can approve and lock a period.' }] };
   const p = getPeriod(state, person, ym, false);
   if (p.status !== 'submitted') return { ok: false, issues: [{ level: 'error', msg: 'Only a submitted period can be locked.' }] };
   const checks = periodChecks(state, person, ym, { today });
@@ -396,7 +424,7 @@ export function lockPeriod(state, person, ym, reviewer, { today, now = new Date(
 
 // Reopening is an amendment: it is recorded with a reason and the frozen values are kept in the audit.
 export function reopenPeriod(state, person, ym, reviewer, reason, now = new Date()) {
-  if (reviewer.role !== 'reviewer') return { ok: false, issues: [{ level: 'error', msg: 'Only a reviewer can reopen a period.' }] };
+  if (!canReview(state, reviewer, person)) return { ok: false, issues: [{ level: 'error', msg: 'Only an admin or the team leader can reopen a period.' }] };
   const p = getPeriod(state, person, ym, false);
   if (p.status !== 'locked') return { ok: false, issues: [{ level: 'error', msg: 'Only a locked period can be reopened.' }] };
   if (!(reason || '').trim()) return { ok: false, issues: [{ level: 'error', msg: 'A reopen needs a reason.' }] };
