@@ -25,7 +25,7 @@ export function itemsView(ctx) {
     : h('p', { class: 'muted' }, 'Create a project with category R&D in Setup first. Work items live on R&D-eligible projects.')));
 
   const items = state.items.slice().sort((a, b) => a.key.localeCompare(b.key, undefined, { numeric: true }));
-  root.append(h('p', { class: 'muted' }, 'Qualification is decided once, on the work item. Time entries inherit it. An engineer proposes, a reviewer decides.'));
+  root.append(h('p', { class: 'muted' }, 'Qualification is decided once, on the work item. Time entries inherit it. Members and leaders propose, an admin decides.'));
   for (const it of items) root.append(itemCard(ctx, it, actor));
   if (!items.length) root.append(h('p', { class: 'muted' }, 'No work items yet.'));
   return root;
@@ -50,9 +50,9 @@ function itemCard(ctx, it, actor) {
     const note = h('input', { type: 'text', placeholder: 'Challenge note (required to challenge)' });
     const m = h('p', { class: 'issues err-text' });
     card.append(h('div', { class: 'banner' }, h('strong', {}, 'Proposal awaiting review: '), `${STATUS_LABEL[p.status]} (from ${by ? by.name : 'unknown'}). ${p.reason}`),
-      actor.role === 'reviewer' ? h('div', {}, note, m, h('div', { class: 'row actions' },
+      actor.role === 'admin' ? h('div', {}, note, m, h('div', { class: 'row actions' },
         h('button', { class: 'primary', onClick: () => { const r = reviewProposal(state, it.key, { approve: true }, actor); if (!r.ok) { m.textContent = r.issues[0].msg; return; } ctx.commit(); ctx.toast(`Approved. ${r.affectedEntries} entries use this item.`); } }, 'Approve'),
-        h('button', { onClick: () => { const r = reviewProposal(state, it.key, { approve: false, note: note.value }, actor); if (!r.ok) { m.textContent = r.issues[0].msg; return; } ctx.commit(); } }, 'Challenge'))) : h('p', { class: 'muted' }, 'Only a reviewer can approve.'));
+        h('button', { onClick: () => { const r = reviewProposal(state, it.key, { approve: false, note: note.value }, actor); if (!r.ok) { m.textContent = r.issues[0].msg; return; } ctx.commit(); } }, 'Challenge'))) : h('p', { class: 'muted' }, 'Only an admin can approve.'));
   }
   if (it.challenges.length) { const c = it.challenges.at(-1); card.append(h('p', { class: 'muted' }, `Last challenge: ${c.note}`)); }
 
@@ -70,9 +70,9 @@ function itemCard(ctx, it, actor) {
     const input = { status: status.value, reason: reason.value, answers: Object.fromEntries(Object.entries(answers).map(([k, el]) => [k, el.value])) };
     const r = proposeQualification(state, it.key, input, actor);
     if (!r.ok) { out.replaceChildren(issueList(r.issues)); return; }
-    ctx.commit(); ctx.toast(actor.role === 'reviewer' ? 'Decision recorded.' : 'Proposal sent for review.');
+    ctx.commit(); ctx.toast(actor.role === 'admin' ? 'Decision recorded.' : 'Proposal sent for review.');
   } }, field('Outcome', status), crit, field('Reason', reason), out,
-  h('button', { class: 'primary' }, actor.role === 'reviewer' ? 'Record decision' : 'Propose for review'));
+  h('button', { class: 'primary' }, actor.role === 'admin' ? 'Record decision' : 'Propose for review'));
   card.append(h('details', {}, h('summary', {}, q.version ? 'Re-run the test / edit' : 'Run the qualification test'), form));
 
   if (it.history.length) card.append(h('details', {}, h('summary', {}, `History (${it.history.length})`), h('ul', { class: 'plain' }, it.history.map((x) => h('li', {}, `v${x.version}: ${STATUS_LABEL[x.status]}. ${x.reason}`)))));
