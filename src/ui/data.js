@@ -1,3 +1,5 @@
+import { setCompletion, PREFS_KEY } from '../setupflow.js';
+import { setWizardOpen } from './wizard.js';
 import { h, download } from './dom.js';
 import { exportJSON, importJSON, createState } from '../store.js';
 import { demoState } from '../demo.js';
@@ -47,7 +49,7 @@ export function dataView(ctx) {
       h('p', { class: 'muted' }, 'Demo data uses invented people and projects. Loading it replaces what is on this device.'),
       h('div', { class: 'row actions' },
         h('button', { onClick: () => { if (!state.people.length || confirm('Replace current data with demo data?')) { ctx.replaceState(demoState()); ctx.toast('Demo data loaded.'); } } }, 'Load demo data'),
-        h('button', { class: 'danger', onClick: () => { if (confirm('Erase everything on this device? Export first if you need a copy.')) { ctx.replaceState(createState()); ctx.toast('Cleared.'); } } }, 'Erase all'))),
+        h('button', { class: 'danger', onClick: () => { if (confirm('Erase everything on this device? Export first if you need a copy.')) { ctx.replaceState(createState()); setCompletion(''); try { localStorage.removeItem(PREFS_KEY); } catch { /* ignore */ } setWizardOpen(ctx, true); ctx.toast('Cleared.'); } } }, 'Erase all'))),
     h('section', { class: 'card' }, h('h3', {}, 'About'),
       h('p', { class: 'muted' }, 'Early build, built AI-first. Not tax advice. Qualification decisions rest with you and your adviser.'),
       h('p', { class: 'muted' }, `Schema version ${state.schemaVersion}. ${state.entries.length} entries, ${state.audit.length} audit records.`)));

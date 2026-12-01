@@ -8,7 +8,7 @@ import { pickSheet, getApiKey, setApiKey } from '../picker.js';
 
 const wz = { open: false, i: 0, mode: '', msg: '', err: false, busy: false };
 
-export function setWizardOpen(ctx, open) { wz.open = open; if (open) { wz.i = 0; wz.msg = ''; } ctx.rerender(); }
+export function setWizardOpen(ctx, open) { wz.open = open; if (open) { wz.i = 0; wz.mode = ''; wz.msg = ''; } ctx.rerender(); }
 export const wizardOpen = () => wz.open;
 
 function finishWizard(ctx, how) { setCompletion(how); wz.open = false; ctx.rerender(); }
