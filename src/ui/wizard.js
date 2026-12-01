@@ -1,10 +1,11 @@
 import { h, field } from './dom.js';
-import { signIn, session, getClientId, setClientId, isValidClientId, usingCustomClientId } from '../auth.js';
+import { signIn, session } from '../auth.js';
+import { selfHostSection } from './selfhost.js';
 import { addPerson, claimPerson } from '../store.js';
 import { activeSteps, loadPrefs, savePrefs, SYNC_CHOICES, setCompletion } from '../setupflow.js';
 import { syncCore, status } from '../autosync.js';
 import { readTables, tablesToRecords, looksLikeTracker } from '../sheets.js';
-import { pickSheet, getApiKey, setApiKey } from '../picker.js';
+import { pickSheet } from '../picker.js';
 
 const wz = { open: false, i: 0, mode: '', msg: '', err: false, busy: false };
 
@@ -20,15 +21,6 @@ async function run(ctx, label, fn) {
   wz.busy = false; ctx.rerender();
 }
 
-// Optional: self-hosters can use their own Google OAuth client. Stored on this device only, never committed.
-function advancedClient(ctx) {
-  const inp = h('input', { type: 'text', value: usingCustomClientId() ? getClientId() : '', placeholder: 'Leave empty to use the built-in client ID', autocapitalize: 'off', spellcheck: 'false' });
-  return h('details', { class: 'explain' }, h('summary', {}, 'Advanced: use my own Google client ID'),
-    h('p', { class: 'muted' }, 'Only for self-hosted copies of this app. It must be a Web application client whose authorized origin is this site. It is saved on this device only.'),
-    field('OAuth client ID', inp),
-    h('div', { class: 'row actions' }, h('button', { class: 'small', onClick: () => { const v = inp.value.trim(); if (v && !isValidClientId(v)) { wz.err = true; wz.msg = 'That does not look like a client ID (ends .apps.googleusercontent.com).'; } else { setClientId(v); wz.err = false; wz.msg = v ? 'Custom client ID saved on this device.' : 'Using the built-in client ID.'; } ctx.rerender(); } }, 'Save'),
-      usingCustomClientId() ? h('button', { class: 'small', onClick: () => { setClientId(''); wz.err = false; wz.msg = 'Back to the built-in client ID.'; ctx.rerender(); } }, 'Reset to default') : null));
-}
 
 // ---- step renderers. Each gets ctx and returns { body, done } ----
 const RENDER = {
@@ -38,7 +30,7 @@ const RENDER = {
     return { done: false, body: [
       h('p', {}, 'Sign in with Google to sync your team\'s time to a Google Sheet and to get a real role.'),
       h('p', { class: 'muted' }, 'You will be asked for permission to create and edit Sheets this app creates or that you pick, and to see your email. Nothing else.'),
-      h('button', { class: 'primary big', disabled: wz.busy, onClick: () => run(ctx, 'Opening Google...', async () => { const e = await signIn(); ctx.onSignedIn(e); return `Signed in as ${e}.`; }) }, 'Sign in with Google'), advancedClient(ctx)] };
+      h('button', { class: 'primary big', disabled: wz.busy, onClick: () => run(ctx, 'Opening Google...', async () => { const e = await signIn(); ctx.onSignedIn(e); return `Signed in as ${e}.`; }) }, 'Sign in with Google'), selfHostSection(ctx)] };
   },
 
   mode(ctx) {
@@ -85,9 +77,7 @@ const RENDER = {
     const sy = ctx.state.sync;
     if (sy && sy.sheetId) return { done: true, body: [h('p', {}, 'Joined. Your device is now synced with the shared Sheet.'), sy.url ? h('a', { class: 'btnlink', href: sy.url, target: '_blank', rel: 'noopener' }, 'Open the Sheet') : null,
       !ctx.actor() ? h('p', { class: 'muted' }, 'Your email is not on the team list yet. Ask the owner to add it on the Setup tab, then reopen the app.') : null] };
-    const key = h('input', { type: 'text', placeholder: 'AIza...', value: getApiKey(), autocapitalize: 'off', spellcheck: 'false' });
     const go = () => run(ctx, 'Opening your Drive...', async () => {
-      if (key.value && key.value !== getApiKey()) setApiKey(key.value);
       const tok = session().token; if (!tok) throw new Error('Sign in with Google first.');
       const f = await pickSheet(tok);
       wz.msg = 'Reading the Sheet...';
@@ -103,7 +93,7 @@ const RENDER = {
     });
     return { done: false, body: [h('p', {}, 'Pick the Sheet the owner shared with you. Only that Sheet is opened.'),
       h('button', { class: 'primary big', disabled: wz.busy, onClick: go }, 'Choose the shared Sheet'),
-      getApiKey() ? null : h('div', { class: 'explain' }, h('p', { class: 'muted' }, 'The file picker needs a Google API key for this app (Google Cloud Console > APIs and services > Credentials > Create credentials > API key, restricted to the Picker API and to https://grayrobert.github.io/*). The owner can paste it here once.'), field('API key', key))] };
+      selfHostSection(ctx, { title: 'File picker not opening? Use your own API key and client ID' })] };
   },
 
   finish(ctx) {
