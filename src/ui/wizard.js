@@ -1,7 +1,8 @@
 import { h, field } from './dom.js';
 import { signIn, session } from '../auth.js';
 import { selfHostSection, googleNeeds } from './selfhost.js';
-import { addPerson, claimPerson } from '../store.js';
+import { addPerson, ensureSelf } from '../store.js';
+import { teamsSection } from './teams.js';
 import { activeSteps, loadPrefs, savePrefs, SYNC_CHOICES, setCompletion } from '../setupflow.js';
 import { syncCore, status } from '../autosync.js';
 import { readTables, tablesToRecords, looksLikeTracker } from '../sheets.js';
@@ -46,15 +47,24 @@ const RENDER = {
 
   owner(ctx) {
     const email = ctx.signedInAs; const { state } = ctx;
-    if (ctx.actor()) return { done: true, body: [h('p', {}, `You are set up as ${ctx.actor().name} (${ctx.actor().role}).`)] };
-    const claimable = state.people.filter((p) => !p.email);
-    if (!state.people.length) {
-      const name = h('input', { type: 'text', value: (email || '').split('@')[0], 'aria-label': 'Your name' });
-      return { done: false, body: [h('p', {}, 'You will be the first admin and owner of this tracker. Confirm your name.'), field('Your name', name),
-        h('button', { class: 'primary big', onClick: () => { const r = addPerson(ctx.state, { name: name.value, role: 'admin', email }, 'wizard'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } } }, 'Make me the owner')] };
-    }
-    return { done: false, body: [h('p', {}, 'This device already has people. Claim the one that is you. You become the admin (owner).'),
-      h('div', { class: 'row actions' }, claimable.map((p) => h('button', { class: 'primary', onClick: () => { const r = claimPerson(ctx.state, p.id, email); if (r.ok) { ctx.setActor(p.id); ctx.commit(); } else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } } }, `I am ${p.name}`)))] };
+    if (ctx.actor()) return { done: true, body: [h('p', {}, `You are ${ctx.actor().name} (${ctx.actor().role}).`), h('p', { class: 'muted' }, 'You are always yourself in the app, matched by your Google email.')] };
+    const name = h('input', { type: 'text', value: (email || '').split('@')[0], 'aria-label': 'Your name' });
+    return { done: false, body: [h('p', {}, state.people.some((p) => p.role === 'admin' && p.email) ? 'Confirm your name.' : 'You will be the owner (admin) of this tracker. Confirm your name.'), field('Your name', name),
+      h('button', { class: 'primary big', onClick: () => { const r = ensureSelf(state, email, email); if (r.ok) { r.person.name = name.value.trim() || r.person.name; ctx.setActor(r.person.id); ctx.commit(); } else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } } }, 'Continue')] };
+  },
+
+  people(ctx) {
+    const { state } = ctx;
+    const name = h('input', { type: 'text', placeholder: 'Name', 'aria-label': 'Name' });
+    const email = h('input', { type: 'email', placeholder: 'Google email (optional)', 'aria-label': 'Email' });
+    const add = () => { if (!name.value.trim()) return; const r = addPerson(state, { name: name.value, email: email.value }, ctx.actorId() || 'wizard'); if (r.ok) ctx.commit(); else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } };
+    return { done: true, body: [h('p', {}, 'Add the people who will track time. Add their Google email so they get their own role when they sign in. You can skip this and add people later in Setup.'),
+      h('ul', { class: 'plain' }, state.people.map((p) => h('li', {}, p.name, ' ', p.email ? h('span', { class: 'muted' }, p.email) : null))),
+      h('div', { class: 'stackform' }, name, email, h('button', { onClick: add }, 'Add person'))] };
+  },
+
+  teams(ctx) {
+    return { done: true, body: [h('p', { class: 'muted' }, 'Optional. Group people into teams. Each team has a leader who can see and fix their members\' time. You can do this later in Setup.'), teamsSection(ctx, { title: 'Teams' })] };
   },
 
   sheet(ctx) {
