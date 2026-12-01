@@ -1,6 +1,6 @@
 import { h, field, chip } from './dom.js';
 import { CATEGORIES } from '../rules.js';
-import { updatePerson, addPerson, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
+import { updatePerson, addPerson, visiblePeople, ROLES, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
 
 function simpleForm(onSubmit, ...controls) {
   const msg = h('p', { class: 'issues err-text' });
@@ -15,17 +15,22 @@ export function setupView(ctx) {
 
   // People
   const name = h('input', { type: 'text', placeholder: 'Name', required: true });
-  const role = h('select', {}, h('option', { value: 'engineer' }, 'Engineer'), h('option', { value: 'reviewer' }, 'Reviewer'));
+  const role = h('select', {}, h('option', { value: 'member' }, 'Member'), h('option', { value: 'leader' }, 'Team leader'), h('option', { value: 'admin' }, 'Admin'));
+  const team = h('input', { type: 'text', placeholder: 'Team (optional)', list: 'teams' });
+  const teamList = h('datalist', { id: 'teams' }, [...new Set(state.people.map((p) => p.team).filter(Boolean))].map((t) => h('option', { value: t })));
   const email = h('input', { type: 'email', placeholder: 'Google email (optional)' });
-  const by = ctx.signedInAs ? ctx.actor() : undefined; // when signed in, only reviewers may edit people
-  const canEdit = by === undefined || (by && by.role === 'reviewer');
-  const personRow = (p) => h('li', {}, `${p.name} `, chip(p.role), p.email ? chip(p.email, 'info') : null,
+  const by = ctx.signedInAs ? ctx.realActor() : undefined; // when signed in, only admins may edit people
+  const canEdit = by === undefined || (by && by.role === 'admin');
+  const LABEL = { member: 'Member', leader: 'Team leader', admin: 'Admin' };
+  const personRow = (p) => h('li', {}, `${p.name} `, chip(LABEL[p.role]), p.team ? chip(p.team, 'info') : null, p.email ? chip(p.email, 'info') : null,
     canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Google email for ${p.name} (blank to clear)`, p.email || ''); if (v === null) return; const r = updatePerson(state, p.id, { email: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Email') : null,
-    canEdit ? h('button', { class: 'small', onClick: () => { const r = updatePerson(state, p.id, { role: p.role === 'reviewer' ? 'engineer' : 'reviewer' }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, p.role === 'reviewer' ? 'Make engineer' : 'Make reviewer') : null);
+    canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Team for ${p.name} (blank for none)`, p.team || ''); if (v === null) return; const r = updatePerson(state, p.id, { team: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Team') : null,
+    canEdit ? h('select', { class: 'small', 'aria-label': `Role for ${p.name}`, onChange: (ev) => { const r = updatePerson(state, p.id, { role: ev.target.value }, by, actorId); if (r.ok) ctx.commit(); else { ctx.toast(r.issues[0].msg, true); ctx.rerender(); } } }, ROLES.map((r) => h('option', { value: r, selected: r === p.role }, LABEL[r]))) : null);
+  const shown = by === undefined ? state.people : visiblePeople(state, by);
   root.append(h('section', { class: 'card' }, h('h3', {}, 'People'),
-    h('p', { class: 'muted' }, ctx.signedInAs ? 'Signed in with Google: roles are tied to each person\'s email, and only a reviewer can change them.' : 'Add a Google email to each person. Once someone signs in with Google, their role comes from this list.'),
-    h('ul', { class: 'plain' }, state.people.map(personRow)),
-    !canEdit ? null : simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value, email: email.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, role, email)));
+    h('p', { class: 'muted' }, 'Members see only their own entries. A team leader also sees everyone on their team. An admin (owner) sees everyone. Roles are tied to each person\'s Google email, and only an admin can change them.'),
+    h('ul', { class: 'plain' }, shown.map(personRow)), teamList,
+    !canEdit ? null : simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value, email: email.value, team: team.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, role, team, email)));
 
   // Projects
   const pname = h('input', { type: 'text', placeholder: 'Project name', required: true });
@@ -36,13 +41,13 @@ export function setupView(ctx) {
     simpleForm(() => { const r = addProject(state, { name: pname.value, category: cat.value }, actorId); if (r.ok) ctx.commit(); return r; }, pname, cat)));
 
   // Leave
-  const lp = h('select', {}, state.people.map((p) => h('option', { value: p.id }, p.name)));
+  const lp = h('select', {}, shown.map((p) => h('option', { value: p.id }, p.name)));
   const ld = h('input', { type: 'date', required: true });
   const lt = h('select', {}, ['annual leave', 'sick', 'public holiday', 'other'].map((t) => h('option', { value: t }, t)));
   const lh = h('input', { type: 'number', min: '1', max: '12', step: '0.25', placeholder: `Hours (${state.settings.expectedHours})` });
   root.append(h('section', { class: 'card' }, h('h3', {}, 'Leave'),
     h('p', { class: 'muted' }, 'Adding leave generates the Off entry. Leave days are not flagged as missing.'),
-    h('ul', { class: 'plain' }, state.leave.slice().sort((a, b) => a.date.localeCompare(b.date)).map((l) => h('li', {}, `${l.date} ${personName(l.person)} ${l.type} (${l.hours}h) `,
+    h('ul', { class: 'plain' }, state.leave.filter((l) => shown.some((x) => x.id === l.person)).slice().sort((a, b) => a.date.localeCompare(b.date)).map((l) => h('li', {}, `${l.date} ${personName(l.person)} ${l.type} (${l.hours}h) `,
       h('button', { class: 'small danger', onClick: () => { const r = removeLeave(state, l.id, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Remove')))),
     simpleForm(() => { const r = addLeave(state, { person: lp.value, date: ld.value, type: lt.value, hours: lh.value }, actorId); if (r.ok) ctx.commit(); return r; }, lp, ld, lt, lh)));
 
