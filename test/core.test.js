@@ -8,8 +8,8 @@ import { deriveEntry } from '../src/rules.js';
 const TODAY = '2026-11-30';
 function setup() {
   const s = demoState();
-  const alex = s.people.find((p) => p.role === 'engineer');
-  const sam = s.people.find((p) => p.role === 'reviewer');
+  const alex = s.people.find((p) => p.role === 'member');
+  const sam = s.people.find((p) => p.role === 'admin');
   const core = s.projects.find((p) => p.name.startsWith('Platform - Core'));
   const maint = s.projects.find((p) => p.name.startsWith('Platform - Maint'));
   const base = { person: alex.id, date: '2026-11-25', start: '09:00', end: '12:00', projectId: core.id, itemKey: 'PLAT-1', description: 'Benchmark spike', override: '' };
@@ -283,14 +283,14 @@ test('locked entries keep their frozen tag in the report', () => {
 test('people roles and email', () => {
   const s = S.createState();
   assert.equal(S.addPerson(s, { name: 'A', email: 'bad' }, 'x').ok, false);
-  const a = S.addPerson(s, { name: 'A', role: 'reviewer', email: 'A@X.com' }, 'x').person;
+  const a = S.addPerson(s, { name: 'A', role: 'admin', email: 'A@X.com' }, 'x').person;
   assert.equal(a.email, 'a@x.com');
   assert.equal(S.addPerson(s, { name: 'B', email: 'a@x.com' }, 'x').ok, false);
   const b = S.addPerson(s, { name: 'B' }, 'x').person;
-  assert.equal(S.updatePerson(s, b.id, { role: 'reviewer' }, b, 'b').ok, false); // engineer cannot promote
-  assert.equal(S.updatePerson(s, b.id, { role: 'reviewer' }, a, 'a').ok, true);
-  assert.equal(S.updatePerson(s, a.id, { role: 'engineer' }, a, 'a').ok, true);
-  assert.equal(S.updatePerson(s, b.id, { role: 'engineer' }, b, 'b').ok, false); // would leave no reviewer
+  assert.equal(S.updatePerson(s, b.id, { role: 'admin' }, b, 'b').ok, false); // engineer cannot promote
+  assert.equal(S.updatePerson(s, b.id, { role: 'admin' }, a, 'a').ok, true);
+  assert.equal(S.updatePerson(s, a.id, { role: 'member' }, a, 'a').ok, true);
+  assert.equal(S.updatePerson(s, b.id, { role: 'member' }, b, 'b').ok, false); // would leave no reviewer
 });
 
 test('sheet tables round trip and merge takes the newer row', () => {
@@ -302,7 +302,7 @@ test('sheet tables round trip and merge takes the newer row', () => {
   const local = JSON.parse(JSON.stringify(s));
   const remote = JSON.parse(JSON.stringify(rec));
   remote.entries[0].description = 'remote edit'; remote.entries[0].updatedAt = '2099-01-01T00:00:00.000Z';
-  remote.people.push({ id: 'p-new', name: 'Remote', role: 'engineer', fte: 1 });
+  remote.people.push({ id: 'p-new', name: 'Remote', role: 'member', fte: 1 });
   const m = mergeRecords(local, remote);
   assert.equal(m.added, 1); assert.equal(m.updated, 1);
   assert.equal(local.entries.find((e) => e.id === remote.entries[0].id).description, 'remote edit');
@@ -321,7 +321,7 @@ test('first signed-in user can claim a person, then it is locked', () => {
   const a = S.addPerson(s, { name: 'Robert' }, 'x').person;
   const b = S.addPerson(s, { name: 'Other' }, 'x').person;
   assert.equal(S.claimPerson(s, a.id, 'r@x.com').ok, true);
-  assert.equal(a.role, 'reviewer'); assert.equal(a.email, 'r@x.com');
+  assert.equal(a.role, 'admin'); assert.equal(a.email, 'r@x.com');
   assert.equal(S.claimPerson(s, b.id, 'evil@x.com').ok, false);
 });
 
@@ -428,12 +428,31 @@ test('sheet link helpers parse links and remember the last Sheet', () => {
 test('reassignEmail moves the email to the entry owner and keeps role', () => {
   const { s, alex, base } = setup();
   s.entries.push({ ...base, id: 'e-test' });
-  const g = S.addPerson(s, { name: 'guitar121', role: 'reviewer', email: 'g@example.com' }, 'test').person;
+  const g = S.addPerson(s, { name: 'guitar121', role: 'admin', email: 'g@example.com' }, 'test').person;
   assert.deepEqual(S.claimCandidates(s, g.id).map((p) => p.id), [alex.id]);
   assert.equal(S.actorHasEntries(s, g.id), false);
   const r = S.reassignEmail(s, g.id, alex.id);
   assert.equal(r.ok, true);
-  assert.equal(alex.email, 'g@example.com'); assert.equal(alex.role, 'reviewer');
+  assert.equal(alex.email, 'g@example.com'); assert.equal(alex.role, 'admin');
   assert.equal(g.email, undefined);
   assert.equal(S.reassignEmail(s, g.id, alex.id).ok, false);
+});
+
+test('roles: legacy values migrate, visibility follows member / leader / admin', () => {
+  const s = S.createState();
+  const adm = S.addPerson(s, { name: 'Owner', role: 'reviewer' }, 'x').person;
+  const lead = S.addPerson(s, { name: 'Lead', role: 'leader', team: 'Core' }, 'x').person;
+  const m1 = S.addPerson(s, { name: 'M1', role: 'engineer', team: 'core' }, 'x').person;
+  const m2 = S.addPerson(s, { name: 'M2', role: 'member', team: 'Other' }, 'x').person;
+  assert.equal(adm.role, 'admin'); assert.equal(m1.role, 'member');
+  assert.deepEqual(S.visiblePeople(s, adm).map((p) => p.name), ['Owner', 'Lead', 'M1', 'M2']);
+  assert.deepEqual(S.visiblePeople(s, lead).map((p) => p.name), ['Lead', 'M1']);
+  assert.deepEqual(S.visiblePeople(s, m1).map((p) => p.name), ['M1']);
+  assert.equal(S.canReview(s, lead, m1.id), true); assert.equal(S.canReview(s, lead, m2.id), false);
+  assert.equal(S.canReview(s, lead, lead.id), false); assert.equal(S.canReview(s, m1, m1.id), false);
+  const old = S.migrate({ people: [{ id: 'p1', name: 'A', role: 'reviewer' }, { id: 'p2', name: 'B', role: 'engineer' }], projects: [], items: [], entries: [] });
+  assert.deepEqual(old.people.map((p) => p.role), ['admin', 'member']);
+  s.entries.push({ id: 'e1', person: m1.id, date: '2026-11-25' }, { id: 'e2', person: m2.id, date: '2026-11-25' });
+  assert.deepEqual(S.scopedState(s, lead).entries.map((e) => e.id), ['e1']);
+  assert.equal(S.updatePerson(s, adm.id, { role: 'member' }, adm, 'x').ok, false); // last admin
 });
