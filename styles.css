@@ -173,3 +173,4 @@ button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } bu
 .row.stack { flex-direction:column; align-items:stretch; } .row.stack button { width:100%; }
 .switchlink { white-space:nowrap; }
 .sheet .card input[type=text] { width:100%; box-sizing:border-box; margin:.3rem 0; }
+.teamrow { border-top:1px solid var(--line, #e3e3e3); padding:.6rem 0; } .teamrow .row.actions { flex-wrap:wrap; gap:.4rem; } .stackform { display:grid; gap:.4rem; margin-top:.6rem; }
