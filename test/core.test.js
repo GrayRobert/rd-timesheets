@@ -418,3 +418,9 @@ test('sync: settings three-way rule', () => {
   assert.equal(SH.resolveSettings({ a: 3 }, { a: 1 }, last).settings.a, 3);
   const c = SH.resolveSettings({ a: 3 }, { a: 2 }, last); assert.equal(c.conflict, true); assert.equal(c.settings.a, 3);
 });
+
+test('sheet link helpers parse links and remember the last Sheet', () => {
+  assert.equal(SH.parseSheetId('https://docs.google.com/spreadsheets/d/1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0/edit?gid=0'), '1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0');
+  assert.equal(SH.parseSheetId('1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0'), '1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0');
+  assert.equal(SH.parseSheetId('hello'), '');
+});
