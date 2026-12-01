@@ -89,7 +89,7 @@ export function validateEntry(state, e, { today, exceptId } = {}) {
       else out.push(warn('override', `On ${reasons.join(' and ')}: reason recorded.`));
     }
 
-    if (periodStatusFor(state, e.person, e.date) !== 'open') out.push(err('locked', 'This period is submitted or locked. Ask the reviewer to return or reopen it.'));
+    if (periodStatusFor(state, e.person, e.date) !== 'open') out.push(err('locked', 'This period is submitted or locked. Ask your team leader or an admin to return or reopen it.'));
 
     const others = dayEntries(state, e.person, e.date, exceptId);
     const clash = others.find((o) => overlaps(e, o));
