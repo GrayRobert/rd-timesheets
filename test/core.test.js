@@ -388,3 +388,33 @@ test('api key shape and app id from client id', () => {
   assert.equal(appIdFromClientId('704900007464-68g1q0c1nucagif0cob35vv74k3t6dev.apps.googleusercontent.com'), '704900007464');
   assert.equal(appIdFromClientId('x'), '');
 });
+
+import * as SH from '../src/sheets.js';
+test('sync: newer stamp wins per record, local-only and remote-only rows are kept', () => {
+  const local = S.createState(); const remote = S.createState();
+  local.entries = [{ id: 'a', person: 'p', date: '2026-01-01', updatedAt: '2026-01-02T00:00:00Z', description: 'local-new' }, { id: 'b', updatedAt: '2026-01-01T00:00:00Z', description: 'local-only' }, { id: 'c', updatedAt: '2026-01-01T00:00:00Z', description: 'local-old' }];
+  remote.entries = [{ id: 'a', updatedAt: '2026-01-01T00:00:00Z', description: 'remote-old' }, { id: 'c', updatedAt: '2026-01-03T00:00:00Z', description: 'remote-new' }, { id: 'd', updatedAt: '2026-01-01T00:00:00Z', description: 'remote-only' }];
+  const r = SH.mergeRecords(local, remote);
+  const by = Object.fromEntries(local.entries.map((e) => [e.id, e.description]));
+  assert.deepEqual(by, { a: 'local-new', b: 'local-only', c: 'remote-new', d: 'remote-only' });
+  assert.equal(r.added, 1); assert.equal(r.updated, 1);
+});
+test('sync: fingerprint flags unsynced changes', () => {
+  const s = S.createState(); s.sync = { sheetId: 'x' };
+  assert.equal(SH.isDirty(s), true);
+  s.sync.fp = SH.fingerprint(s); assert.equal(SH.isDirty(s), false);
+  s.entries.push({ id: 'z', updatedAt: 'now' }); assert.equal(SH.isDirty(s), true);
+  const t = S.createState(); assert.equal(SH.isDirty(t), false);
+});
+test('sync: unreadable Sheet rows are counted, not dropped silently', () => {
+  const head = ['id', 'stamp', 'json'];
+  const tables = { People: [head], Entries: [head, ['1', 's', '{"id":"1"}'], ['2', 's', 'not json']] };
+  const rec = SH.tablesToRecords(tables);
+  assert.equal(rec.__bad, 1); assert.equal(rec.entries.length, 1);
+});
+test('sync: settings three-way rule', () => {
+  const last = SH.stableSettings({ a: 1 });
+  assert.equal(SH.resolveSettings({ a: 1 }, { a: 2 }, last).settings.a, 2);
+  assert.equal(SH.resolveSettings({ a: 3 }, { a: 1 }, last).settings.a, 3);
+  const c = SH.resolveSettings({ a: 3 }, { a: 2 }, last); assert.equal(c.conflict, true); assert.equal(c.settings.a, 3);
+});
