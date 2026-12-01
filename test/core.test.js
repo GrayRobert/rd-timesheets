@@ -315,3 +315,12 @@ test('google errors are human readable', () => {
   assert.match(humanApiError(403, 'Google Sheets API has not been used in project 1 before or it is disabled.'), /Enable/);
   assert.match(humanApiError(500, 'boom'), /boom/);
 });
+
+test('first signed-in user can claim a person, then it is locked', () => {
+  const s = S.createState();
+  const a = S.addPerson(s, { name: 'Robert' }, 'x').person;
+  const b = S.addPerson(s, { name: 'Other' }, 'x').person;
+  assert.equal(S.claimPerson(s, a.id, 'r@x.com').ok, true);
+  assert.equal(a.role, 'reviewer'); assert.equal(a.email, 'r@x.com');
+  assert.equal(S.claimPerson(s, b.id, 'evil@x.com').ok, false);
+});
