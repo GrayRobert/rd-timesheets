@@ -1,6 +1,6 @@
 import { h, field, chip } from './dom.js';
 import { CATEGORIES } from '../rules.js';
-import { updatePerson, addPerson, visiblePeople, ROLES, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
+import { updatePerson, addPerson, renamePerson, visiblePeople, ROLES, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
 
 function simpleForm(onSubmit, ...controls) {
   const msg = h('p', { class: 'issues err-text' });
@@ -23,6 +23,7 @@ export function setupView(ctx) {
   const canEdit = by === undefined || (by && by.role === 'admin');
   const LABEL = { member: 'Member', leader: 'Team leader', admin: 'Admin' };
   const personRow = (p) => h('li', {}, `${p.name} `, chip(LABEL[p.role]), p.team ? chip(p.team, 'info') : null, p.email ? chip(p.email, 'info') : null,
+    (canEdit || (by && by.id === p.id)) ? h('button', { class: 'small', onClick: () => { const v = prompt(`New name for ${p.name}`, p.name); if (v === null) return; const r = renamePerson(state, p.id, v, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Rename') : null,
     canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Google email for ${p.name} (blank to clear)`, p.email || ''); if (v === null) return; const r = updatePerson(state, p.id, { email: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Email') : null,
     canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Team for ${p.name} (blank for none)`, p.team || ''); if (v === null) return; const r = updatePerson(state, p.id, { team: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Team') : null,
     canEdit ? h('select', { class: 'small', 'aria-label': `Role for ${p.name}`, onChange: (ev) => { const r = updatePerson(state, p.id, { role: ev.target.value }, by, actorId); if (r.ok) ctx.commit(); else { ctx.toast(r.issues[0].msg, true); ctx.rerender(); } } }, ROLES.map((r) => h('option', { value: r, selected: r === p.role }, LABEL[r]))) : null);
