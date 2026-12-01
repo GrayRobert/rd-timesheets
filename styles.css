@@ -167,3 +167,8 @@ button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } bu
 
 .syncind { flex-direction:column; align-items:flex-end; gap:0; line-height:1.15; text-align:right; } .syncind .sub { font-size:.62rem; font-weight:400; color:var(--muted); max-width:11rem; } .syncind.dirty.ok { color:#b45309; font-weight:600; } .syncind.expired .sub { color:var(--muted); }
 .syncind .spin { align-self:center; }
+
+.switchlink { min-height:32px; padding:.15rem .6rem; font-size:.8rem; }
+.card.notice { border-color:var(--accent,#1a73e8); }
+.row.stack { flex-direction:column; align-items:stretch; } .row.stack button { width:100%; }
+.switchlink { white-space:nowrap; }
