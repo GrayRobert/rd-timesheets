@@ -12,6 +12,9 @@ import { dataView } from './ui/data.js';
 import { reportView } from './ui/report.js';
 import { session } from './auth.js';
 import { addPerson, claimPerson } from './store.js';
+import { wizardView, setWizardOpen } from './ui/wizard.js';
+import { shouldOpenWizard, getCompletion } from './setupflow.js';
+import { startAutoSync, onStatus, status as syncStatus, reconnect } from './autosync.js';
 import { demoState } from './demo.js';
 import { initSheetDrag } from './ui/sheetdrag.js';
 
@@ -26,6 +29,14 @@ if (!TABS.some(([k]) => k === ui.route)) ui.route = 'time';
 
 const app = document.getElementById('app');
 initSheetDrag();
+const syncEl = h('button', { class: 'syncind', hidden: true, onClick: () => { if (syncStatus.kind === 'expired') reconnect(ctx); else ctx.toast(syncStatus.text || 'Sync problem', syncStatus.kind === 'error'); } });
+function paintSync(st) {
+  syncEl.hidden = st.kind === 'off';
+  syncEl.className = `syncind ${st.kind}`;
+  syncEl.title = st.text || '';
+  syncEl.replaceChildren(...(st.kind === 'syncing' ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { class: 'sl' }, 'Syncing')] : st.kind === 'ok' ? [h('span', { class: 'sl' }, '✓ ' + st.text)] : st.kind === 'expired' ? [h('span', { class: 'sl' }, 'Sign in to sync')] : st.kind === 'error' ? [h('span', { class: 'sl' }, '⚠ Sync failed')] : []));
+}
+onStatus(paintSync);
 const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
 let toastTimer = null;
 
@@ -105,12 +116,14 @@ function render() {
   app.replaceChildren(
     side,
     h('div', { class: 'content' },
-      h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title),
+      h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title), syncEl,
         email ? h('div', { class: 'who' }, h('span', { class: 'signed', title: email }, actor ? actor.name : email), actor ? h('span', { class: 'role' }, actor.role) : null) : state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
       h('main', {}, body)),
-    bottom, moreMenu || '', toastEl);
+    bottom, moreMenu || '', wizardView(ctx) || '', toastEl);
 }
 
 window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (TABS.some(([k]) => k === r) && r !== ui.route) { ui.route = r; render(); } });
+if (shouldOpenWizard(state, getCompletion())) setWizardOpen({ rerender() {} }, true);
+startAutoSync(ctx);
 window.__rdts = { ctx, getState: () => state }; // handy for debugging and tests
 render();

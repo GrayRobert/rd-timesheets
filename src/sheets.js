@@ -67,6 +67,8 @@ export function mergeRecords(state, remote) {
   return res;
 }
 
+export function looksLikeTracker(tables) { return !!(tables.People && tables.People[0] && tables.People[0].includes('json') && tables.Entries); }
+
 export function fromRemoteState(raw) { return migrate(raw); }
 
 // ---- Google Sheets REST calls. `token` is an in-memory access token. ----
