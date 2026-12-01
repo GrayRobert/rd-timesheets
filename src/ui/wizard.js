@@ -38,7 +38,7 @@ const RENDER = {
     const pick = (m) => { wz.mode = m; wz.i += 1; wz.msg = ''; ctx.rerender(); };
     return { done: !!wz.mode, body: [
       h('p', {}, 'Are you starting a tracker for your team, or joining one that someone already set up?'),
-      h('button', { class: `choice${wz.mode === 'new' ? ' on' : ''}`, onClick: () => pick('new') }, h('strong', {}, 'New tracker'), h('span', {}, 'You are the owner. You become the first reviewer and create the Google Sheet.')),
+      h('button', { class: `choice${wz.mode === 'new' ? ' on' : ''}`, onClick: () => pick('new') }, h('strong', {}, 'New tracker'), h('span', {}, 'You are the owner. You become the first admin and create the Google Sheet.')),
       h('button', { class: `choice${wz.mode === 'join' ? ' on' : ''}`, onClick: () => pick('join') }, h('strong', {}, 'Join existing tracker'), h('span', {}, 'Someone on your team already created one.')),
       h('div', { class: 'explain' }, h('strong', {}, 'How joining works'),
         h('ol', {}, h('li', {}, 'The owner opens the tracker Sheet in Google Drive, taps Share, and adds your Google email as an Editor.'), h('li', {}, 'The owner adds your email to the team on the Setup tab so your role works.'), h('li', {}, 'Here you pick that Sheet from the list. That is the only step you do.')))] };
@@ -50,10 +50,10 @@ const RENDER = {
     const claimable = state.people.filter((p) => !p.email);
     if (!state.people.length) {
       const name = h('input', { type: 'text', value: (email || '').split('@')[0], 'aria-label': 'Your name' });
-      return { done: false, body: [h('p', {}, 'You will be the first reviewer and owner of this tracker. Confirm your name.'), field('Your name', name),
-        h('button', { class: 'primary big', onClick: () => { const r = addPerson(ctx.state, { name: name.value, role: 'reviewer', email }, 'wizard'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } } }, 'Make me the owner')] };
+      return { done: false, body: [h('p', {}, 'You will be the first admin and owner of this tracker. Confirm your name.'), field('Your name', name),
+        h('button', { class: 'primary big', onClick: () => { const r = addPerson(ctx.state, { name: name.value, role: 'admin', email }, 'wizard'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } } }, 'Make me the owner')] };
     }
-    return { done: false, body: [h('p', {}, 'This device already has people. Claim the one that is you. You become the reviewer.'),
+    return { done: false, body: [h('p', {}, 'This device already has people. Claim the one that is you. You become the admin (owner).'),
       h('div', { class: 'row actions' }, claimable.map((p) => h('button', { class: 'primary', onClick: () => { const r = claimPerson(ctx.state, p.id, email); if (r.ok) { ctx.setActor(p.id); ctx.commit(); } else { wz.err = true; wz.msg = r.issues[0].msg; ctx.rerender(); } } }, `I am ${p.name}`)))] };
   },
 
