@@ -374,3 +374,9 @@ test('only a real tracker Sheet is accepted when joining', () => {
   assert.equal(looksLikeTracker(t), true);
   assert.equal(looksLikeTracker({ Sheet1: [['a']] }), false);
 });
+
+import { isValidClientId } from '../src/auth.js';
+test('client id shape check', () => {
+  assert.equal(isValidClientId('704900007464-68g1q0c1nucagif0cob35vv74k3t6dev.apps.googleusercontent.com'), true);
+  assert.equal(isValidClientId('nope'), false);
+});
