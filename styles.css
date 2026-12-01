@@ -174,3 +174,13 @@ button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } bu
 .switchlink { white-space:nowrap; }
 .sheet .card input[type=text] { width:100%; box-sizing:border-box; margin:.3rem 0; }
 .teamrow { border-top:1px solid var(--line, #e3e3e3); padding:.6rem 0; } .teamrow .row.actions { flex-wrap:wrap; gap:.4rem; } .stackform { display:grid; gap:.4rem; margin-top:.6rem; }
+/* usability pass */
+button.small { min-height:40px; padding:.3rem .8rem; } select.small { min-height:40px; }
+button.manual { width:100%; min-height:44px; border:1px dashed var(--line); background:none; color:var(--brand); font-weight:500; margin-top:.3rem; }
+.prow { padding:.6rem 0; border-top:1px solid var(--line); list-style:none; } .prow:first-child { border-top:0; }
+.pname { display:flex; flex-wrap:wrap; gap:.4rem; align-items:center; } .pmail { font-size:.85rem; word-break:break-all; }
+.pedit summary { cursor:pointer; color:var(--brand); font-weight:500; min-height:40px; display:flex; align-items:center; } .pedit .row.actions { flex-wrap:wrap; gap:.4rem; margin-top:0; }
+form.inline input, form.inline select { flex:1 1 100%; min-height:44px; } form.inline button { flex:1 1 100%; min-height:44px; }
+.card.empty { text-align:center; padding:1.2rem 1rem; }
+input[type=file] { width:100%; padding:.5rem; border:1px dashed var(--line); border-radius:8px; background:#fff; }
+.card h3 + .muted { margin-top:-.2rem; }
