@@ -1,32 +1,9 @@
 import { h, field } from './dom.js';
 import { getClientId, setClientId, isValidClientId, signIn, signOut, session } from '../auth.js';
-import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, TABS } from '../sheets.js';
-import { buildReport, reportTable } from '../report.js';
+import { syncCore } from '../autosync.js';
+import { setWizardOpen } from './wizard.js';
 
-export async function syncNow(ctx, { create = false } = {}) {
-  const s = session();
-  if (!s.token) throw new Error('Sign in with Google first.');
-  const state = ctx.state;
-  let note = '';
-  if (!state.sync || !state.sync.sheetId) {
-    if (!create) throw new Error('No Sheet yet.');
-    const r = await createSheet(s.token, 'rd-timesheets', [...TABS, 'Settings', 'Report', 'Meta']);
-    state.sync = { sheetId: r.id, url: r.url, rev: 0, at: '' };
-  }
-  const sy = state.sync;
-  const meta = await readMeta(s.token, sy.sheetId);
-  if (meta.rev > sy.rev) {
-    const m = mergeRecords(state, tablesToRecords(await readTables(s.token, sy.sheetId)));
-    note = `Merged changes from the Sheet (${m.added} new, ${m.updated} newer row(s) taken). `;
-  }
-  const rev = Math.max(meta.rev, sy.rev) + 1;
-  const at = new Date().toISOString();
-  const year = String(new Date().getFullYear());
-  await writeTables(s.token, sy.sheetId, stateToTables(state), { Report: reportTable(buildReport(state, year)) }, { rev, at, by: s.email });
-  sy.rev = rev; sy.at = at;
-  ctx.save();
-  return `${note}Sheet updated (revision ${rev}).`;
-}
+export async function syncNow(ctx, opts = {}) { return (await syncCore(ctx, opts)).text; }
 
 export function googleCard(ctx) {
   const s = session();
@@ -51,6 +28,6 @@ export function googleCard(ctx) {
         h('button', { onClick: () => { signOut(); ctx.onSignedOut(); } }, 'Sign out')));
     if (sy && sy.sheetId) kids.push(h('p', { class: 'muted' }, `Last sync: revision ${sy.rev}${sy.at ? `, ${sy.at.slice(0, 16).replace('T', ' ')} UTC` : ''}. Rows are merged newest change wins. Deleted rows are not removed from the Sheet.`));
   }
-  kids.push(msg);
+  kids.push(msg, h('div', { class: 'row actions' }, h('button', { class: 'link', onClick: () => setWizardOpen(ctx, true) }, 'Run the setup wizard')));
   return h('section', { class: 'card' }, ...kids);
 }
