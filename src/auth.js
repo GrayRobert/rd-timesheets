@@ -6,7 +6,9 @@ let tokenClient = null; let token = null; let expiresAt = 0; let email = '';
 let clientInfo = '';
 
 export const getClientId = () => localStorage.getItem(CID_KEY) || DEFAULT_CLIENT_ID;
-export const setClientId = (v) => { localStorage.setItem(CID_KEY, v.trim()); tokenClient = null; };
+export const setClientId = (v) => { const t = (v || '').trim(); if (!t || t === DEFAULT_CLIENT_ID) localStorage.removeItem(CID_KEY); else localStorage.setItem(CID_KEY, t); tokenClient = null; };
+export const usingCustomClientId = () => !!localStorage.getItem(CID_KEY);
+export const defaultClientId = () => DEFAULT_CLIENT_ID;
 export const session = () => ({ signedIn: !!token && Date.now() < expiresAt, email, token: Date.now() < expiresAt ? token : null });
 export const isValidClientId = (v) => /^[0-9]+-[a-z0-9_]+\.apps\.googleusercontent\.com$/i.test((v || '').trim());
 
