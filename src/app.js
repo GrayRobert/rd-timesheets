@@ -11,7 +11,7 @@ import { setupView } from './ui/setup.js';
 import { dataView } from './ui/data.js';
 import { reportView } from './ui/report.js';
 import { session } from './auth.js';
-import { addPerson } from './store.js';
+import { addPerson, claimPerson } from './store.js';
 import { demoState } from './demo.js';
 import { initSheetDrag } from './ui/sheetdrag.js';
 
@@ -56,10 +56,14 @@ const toastMsg = (t) => ctx.toast(t);
 
 function unmatched(email) {
   const first = !state.people.length;
+  const noReviewer = !state.people.some((p) => p.role === 'reviewer' && p.email);
+  const claimable = noReviewer ? state.people.filter((p) => !p.email) : [];
   return h('section', { class: 'card' }, h('h2', {}, 'Signed in'),
     h('p', {}, `You are signed in as ${email}, which is not on the team list yet.`),
     first ? h('p', { class: 'muted' }, 'Nobody is set up yet. You can add yourself as the first reviewer.') : h('p', { class: 'muted' }, 'Ask a reviewer to add your email on the Setup tab. Until then you cannot record time or review.'),
-    first ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { const r = addPerson(state, { name: email.split('@')[0], role: 'reviewer', email }, 'setup'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } } }, 'Add me as reviewer')) : null);
+    first ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { const r = addPerson(state, { name: email.split('@')[0], role: 'reviewer', email }, 'setup'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } } }, 'Add me as reviewer')) : null,
+    claimable.length ? h('div', {}, h('p', { class: 'muted' }, noReviewer ? 'There is no reviewer with an email yet, so you can claim a person from the list. Claiming makes that person the reviewer and links it to your Google email.' : 'You can claim a person that has no email yet.'),
+      h('div', { class: 'row actions' }, claimable.map((p) => h('button', { class: 'primary', onClick: () => { const r = claimPerson(state, p.id, email); if (r.ok) { ctx.setActor(p.id); ctx.commit(); ctx.toast(`Linked ${email} to ${p.name}.`); } else ctx.toast(r.issues[0].msg, true); } }, `I am ${p.name}`)))) : null);
 }
 
 function onboarding() {

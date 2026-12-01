@@ -66,7 +66,7 @@ export function addPerson(state, { name, role = 'engineer', fte = 1, email = '' 
   if (email && state.people.some((p) => p.email === email)) return { ok: false, issues: [{ level: 'error', msg: 'Another person already has that email.' }] };
   if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Name is required.' }] };
   if (!['engineer', 'reviewer'].includes(role)) return { ok: false, issues: [{ level: 'error', msg: 'Role must be engineer or reviewer.' }] };
-  const p = { id: newId('p'), name, role, fte: Number(fte) || 1, ...(email ? { email } : {}) };
+  const p = { id: newId('p'), name, role, fte: Number(fte) || 1, createdAt: new Date().toISOString(), ...(email ? { email } : {}) };
   state.people.push(p);
   audit(state, actor, 'create', 'person', p.id, null, p);
   return { ok: true, person: p };
@@ -91,6 +91,20 @@ export function updatePerson(state, id, { email, role }, by, actor) {
   }
   p.updatedAt = new Date().toISOString();
   audit(state, actor, 'update', 'person', id, before, clone(p));
+  return { ok: true, person: p };
+}
+
+// Bootstrap: with no reviewer linked to an email yet, a signed-in user may claim a person that has no email.
+// The claimed person becomes the reviewer. Once any reviewer has an email, only reviewers can change people.
+export function claimPerson(state, id, email) {
+  email = (email || '').trim().toLowerCase();
+  const p = state.people.find((x) => x.id === id);
+  if (!p || p.email) return { ok: false, issues: [{ level: 'error', msg: 'That person cannot be claimed.' }] };
+  if (!email || state.people.some((x) => x.email === email)) return { ok: false, issues: [{ level: 'error', msg: 'That email is already linked.' }] };
+  if (state.people.some((x) => x.role === 'reviewer' && x.email)) return { ok: false, issues: [{ level: 'error', msg: 'A reviewer is already linked. Ask them to add your email.' }] };
+  const before = clone(p);
+  p.email = email; p.role = 'reviewer'; p.updatedAt = new Date().toISOString();
+  audit(state, email, 'claim', 'person', id, before, clone(p));
   return { ok: true, person: p };
 }
 
