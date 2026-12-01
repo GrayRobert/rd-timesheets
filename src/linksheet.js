@@ -16,7 +16,10 @@ export async function linkSheet(ctx, { id, url = '', name = '' }) {
   rememberSheet(ctx.state.sync);
   const r = await syncCore(ctx);
   ctx.save();
-  return `Linked. ${r.text}`;
+  return `Linked. ${r.text}${teamNote(ctx)}`;
 }
 
 export function unlinkSheet(ctx) { rememberSheet(ctx.state.sync); ctx.state.sync = null; ctx.save(); }
+
+// After a manual sync, say plainly if the signed-in email is not on the team list (the Timer would show a claim screen).
+export function teamNote(ctx) { return ctx.signedInAs && !ctx.actor() ? ` Note: ${ctx.signedInAs} is not on the team list yet. Open the Timer tab to claim a person, or ask a reviewer to add your email.` : ''; }

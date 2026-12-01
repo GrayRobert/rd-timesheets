@@ -1,8 +1,15 @@
-// Google sign-in with the token client. The access token lives in memory only and is never stored.
+// Google sign-in with the token client. The access token (valid about an hour) is kept in sessionStorage so a page
+// refresh in the same tab stays signed in. It is never written to localStorage and is cleared on sign-out or when the tab closes.
 const SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
 const CID_KEY = 'rdts.googleClientId';
 const DEFAULT_CLIENT_ID = '704900007464-68g1q0c1nucagif0cob35vv74k3t6dev.apps.googleusercontent.com'; // public, not a secret
+const SESS_KEY = 'rdts.session'; const LAST_EMAIL = 'rdts.lastEmail';
 let tokenClient = null; let token = null; let expiresAt = 0; let email = '';
+(function restore() {
+  try { const s = JSON.parse(sessionStorage.getItem(SESS_KEY) || 'null'); if (s && s.token && s.expiresAt > Date.now()) { token = s.token; expiresAt = s.expiresAt; email = s.email || ''; } else sessionStorage.removeItem(SESS_KEY); } catch { /* ignore */ }
+})();
+const persist = () => { try { sessionStorage.setItem(SESS_KEY, JSON.stringify({ token, expiresAt, email })); if (email) localStorage.setItem(LAST_EMAIL, email); } catch { /* ignore */ } };
+const lastEmail = () => { try { return localStorage.getItem(LAST_EMAIL) || ''; } catch { return ''; } };
 let clientInfo = '';
 
 export const getClientId = () => localStorage.getItem(CID_KEY) || DEFAULT_CLIENT_ID;
@@ -27,7 +34,7 @@ export async function signIn() {
   await loadGsi();
   const t = await new Promise((resolve, reject) => {
     tokenClient = google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPE, callback: (r) => (r.error ? reject(new Error(humanAuthError(r.error, r.error_description))) : resolve(r)), error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'Sign-in was closed.' : (e.message || e.type || 'Sign-in failed.'))) });
-    tokenClient.requestAccessToken({ prompt: token ? '' : 'select_account' });
+    tokenClient.requestAccessToken({ prompt: token || lastEmail() ? '' : 'select_account', ...(lastEmail() ? { hint: lastEmail() } : {}) });
   });
   token = t.access_token; expiresAt = Date.now() + (Number(t.expires_in) - 60) * 1000;
   const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${token}` } });
@@ -35,6 +42,7 @@ export async function signIn() {
   const u = await r.json();
   email = (u.email || '').toLowerCase();
   if (!u.email_verified && u.email_verified !== undefined) { token = null; email = ''; throw new Error('Your Google email is not verified.'); }
+  persist();
   return email;
 }
 
@@ -49,5 +57,6 @@ export function humanAuthError(code, desc) {
 export function signOut() {
   if (token && globalThis.google) { try { google.accounts.oauth2.revoke(token, () => {}); } catch { /* ignore */ } }
   token = null; email = ''; expiresAt = 0;
+  try { sessionStorage.removeItem(SESS_KEY); } catch { /* ignore */ }
 }
 void clientInfo;
