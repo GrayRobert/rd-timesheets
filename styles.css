@@ -164,3 +164,6 @@ button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } bu
 .syncind.error { color:var(--bad); } .syncind.expired { color:var(--brand); font-weight:600; } .syncind[hidden] { display:none; }
 
 .sheet-wrap.guide { z-index:200; } .sheet .card ol { padding-left:1.2rem; } .sheet .card ol li { margin:.35rem 0; }
+
+.syncind { flex-direction:column; align-items:flex-end; gap:0; line-height:1.15; text-align:right; } .syncind .sub { font-size:.62rem; font-weight:400; color:var(--muted); max-width:11rem; } .syncind.dirty.ok { color:#b45309; font-weight:600; } .syncind.expired .sub { color:var(--muted); }
+.syncind .spin { align-self:center; }
