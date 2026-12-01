@@ -89,6 +89,13 @@ export function resolveSettings(local, remote, lastSynced) {
   return { settings: local, took: false, conflict: true }; // both changed: keep this device's, tell the user
 }
 
+const LAST_KEY = 'rdts.lastSheet';
+// The Sheet link lives in app state. This extra record remembers the last linked Sheet on this device, so it can be
+// re-linked in one tap after Erase all, Load demo data or an import wipes the state.
+export const rememberSheet = (sy) => { try { if (sy && sy.sheetId) localStorage.setItem(LAST_KEY, JSON.stringify({ sheetId: sy.sheetId, url: sy.url || '', name: sy.name || '' })); } catch { /* ignore */ } };
+export const lastSheet = () => { try { const v = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); return v && v.sheetId ? v : null; } catch { return null; } };
+export const parseSheetId = (v) => { const t = (v || '').trim(); const m = t.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || t.match(/^([a-zA-Z0-9_-]{30,})$/); return m ? m[1] : ''; };
+
 export function looksLikeTracker(tables) { return !!(tables.People && tables.People[0] && tables.People[0].includes('json') && tables.Entries); }
 
 export function fromRemoteState(raw) { return migrate(raw); }

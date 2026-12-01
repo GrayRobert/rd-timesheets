@@ -1,7 +1,7 @@
 // Quiet background sync. Never blocks the UI: it only updates a small indicator and toasts on trouble.
 import { session, signIn } from './auth.js';
 import { syncDue, loadPrefs, safeToRedraw } from './setupflow.js';
-import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, resolveSettings, stableSettings, fingerprint, isDirty, TABS } from './sheets.js';
+import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, resolveSettings, stableSettings, fingerprint, isDirty, rememberSheet, TABS } from './sheets.js';
 import { exportJSON } from './store.js';
 export { isDirty };
 import { buildReport, reportTable } from './report.js';
@@ -20,7 +20,7 @@ export async function syncCore(ctx, { create = false } = {}) {
   if (!state.sync || !state.sync.sheetId) {
     if (!create) throw new Error('No Sheet yet.');
     const r = await createSheet(s.token, 'rd-timesheets', [...TABS, 'Settings', 'Report', 'Meta']);
-    state.sync = { sheetId: r.id, url: r.url, rev: 0, at: '' };
+    state.sync = { sheetId: r.id, url: r.url, name: 'rd-timesheets', rev: 0, at: '' };
   }
   const sy = state.sync;
   // Always read and merge before writing, so we never write over rows we have not seen. If the Sheet changes
@@ -44,6 +44,7 @@ export async function syncCore(ctx, { create = false } = {}) {
   const at = new Date().toISOString();
   await writeTables(s.token, sy.sheetId, stateToTables(state), { Report: reportTable(buildReport(state, String(new Date().getFullYear()))) }, { rev, at, by: s.email });
   sy.rev = rev; sy.at = at; sy.settingsFp = stableSettings(state.settings); sy.fp = fingerprint(state);
+  rememberSheet(sy);
   ctx.save();
   const changed = merged.added + merged.updated > 0;
   return { rev, merged, changed, text: `${settingsNote}${changed ? `Merged changes from the Sheet (${merged.added} new, ${merged.updated} row(s) where the Sheet's version was newer than this device's). ` : ''}Sheet updated (revision ${rev}).` };
