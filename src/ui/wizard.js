@@ -1,5 +1,5 @@
 import { h, field } from './dom.js';
-import { signIn, session } from '../auth.js';
+import { signIn, session, getClientId, setClientId, isValidClientId, usingCustomClientId } from '../auth.js';
 import { addPerson, claimPerson } from '../store.js';
 import { activeSteps, loadPrefs, savePrefs, SYNC_CHOICES, setCompletion } from '../setupflow.js';
 import { syncCore, status } from '../autosync.js';
@@ -20,6 +20,16 @@ async function run(ctx, label, fn) {
   wz.busy = false; ctx.rerender();
 }
 
+// Optional: self-hosters can use their own Google OAuth client. Stored on this device only, never committed.
+function advancedClient(ctx) {
+  const inp = h('input', { type: 'text', value: usingCustomClientId() ? getClientId() : '', placeholder: 'Leave empty to use the built-in client ID', autocapitalize: 'off', spellcheck: 'false' });
+  return h('details', { class: 'explain' }, h('summary', {}, 'Advanced: use my own Google client ID'),
+    h('p', { class: 'muted' }, 'Only for self-hosted copies of this app. It must be a Web application client whose authorized origin is this site. It is saved on this device only.'),
+    field('OAuth client ID', inp),
+    h('div', { class: 'row actions' }, h('button', { class: 'small', onClick: () => { const v = inp.value.trim(); if (v && !isValidClientId(v)) { wz.err = true; wz.msg = 'That does not look like a client ID (ends .apps.googleusercontent.com).'; } else { setClientId(v); wz.err = false; wz.msg = v ? 'Custom client ID saved on this device.' : 'Using the built-in client ID.'; } ctx.rerender(); } }, 'Save'),
+      usingCustomClientId() ? h('button', { class: 'small', onClick: () => { setClientId(''); wz.err = false; wz.msg = 'Back to the built-in client ID.'; ctx.rerender(); } }, 'Reset to default') : null));
+}
+
 // ---- step renderers. Each gets ctx and returns { body, done } ----
 const RENDER = {
   signin(ctx) {
@@ -28,7 +38,7 @@ const RENDER = {
     return { done: false, body: [
       h('p', {}, 'Sign in with Google to sync your team\'s time to a Google Sheet and to get a real role.'),
       h('p', { class: 'muted' }, 'You will be asked for permission to create and edit Sheets this app creates or that you pick, and to see your email. Nothing else.'),
-      h('button', { class: 'primary big', disabled: wz.busy, onClick: () => run(ctx, 'Opening Google...', async () => { const e = await signIn(); ctx.onSignedIn(e); return `Signed in as ${e}.`; }) }, 'Sign in with Google')] };
+      h('button', { class: 'primary big', disabled: wz.busy, onClick: () => run(ctx, 'Opening Google...', async () => { const e = await signIn(); ctx.onSignedIn(e); return `Signed in as ${e}.`; }) }, 'Sign in with Google'), advancedClient(ctx)] };
   },
 
   mode(ctx) {

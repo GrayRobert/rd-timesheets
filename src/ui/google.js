@@ -1,5 +1,5 @@
 import { h, field } from './dom.js';
-import { getClientId, setClientId, isValidClientId, signIn, signOut, session } from '../auth.js';
+import { getClientId, setClientId, isValidClientId, signIn, signOut, session, usingCustomClientId } from '../auth.js';
 import { syncCore } from '../autosync.js';
 import { setWizardOpen } from './wizard.js';
 
@@ -14,9 +14,9 @@ export function googleCard(ctx) {
   const kids = [h('h3', {}, 'Google sign-in and Sheets'),
     h('p', { class: 'muted' }, 'Optional. Without it the app works on this device only. Signing in ties your role to your Google email and lets you send the data and the yearly report to a Google Sheet. The token is kept in memory only. The app can only touch Sheets it created (drive.file).')];
   if (!s.signedIn) {
-    kids.push(field('OAuth client ID', cid, 'From Google Cloud Console, type Web application. Not a secret.'),
+    kids.push(field('OAuth client ID', cid, usingCustomClientId() ? 'Custom client ID, saved on this device only. Clear the box and sign in to go back to the built-in one.' : 'Built-in client ID. Self-hosting? Paste your own (Google Cloud Console, Web application). Saved on this device only.'),
       h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => {
-        if (!isValidClientId(cid.value)) { msg.className = 'issues err-text'; msg.textContent = 'That does not look like a client ID (ends .apps.googleusercontent.com).'; return; }
+        if (cid.value.trim() && !isValidClientId(cid.value)) { msg.className = 'issues err-text'; msg.textContent = 'That does not look like a client ID (ends .apps.googleusercontent.com).'; return; }
         setClientId(cid.value);
         busy(async () => { const email = await signIn(); ctx.onSignedIn(email); return `Signed in as ${email}.`; });
       } }, 'Sign in with Google')));
