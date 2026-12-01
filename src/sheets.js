@@ -3,7 +3,7 @@
 // Merge is last-write-wins per row on stamp (newer stamp wins, ties keep local, rows only on one side are kept).
 // Deleted rows do not propagate and come back on the next sync (documented limitation).
 // Every sync reads the Sheet and merges BEFORE it writes, so it never writes over rows it has not seen.
-import { migrate } from './store.js';
+import { migrate, normRole } from './store.js';
 import { entryMinutes } from './validate.js';
 
 export const TABS = ['People', 'Projects', 'Items', 'Entries', 'Leave', 'Holidays', 'Periods', 'Audit'];
@@ -16,7 +16,7 @@ export function stamp(rec) {
 }
 
 const READABLE = {
-  People: ['id', 'name', 'email', 'role', 'fte'],
+  People: ['id', 'name', 'email', 'role', 'team', 'fte'],
   Projects: ['id', 'name', 'category', 'billable', 'archived'],
   Items: ['key', 'title', 'projectId'],
   Entries: ['id', 'person', 'date', 'start', 'end', 'projectId', 'itemKey', 'description'],
@@ -60,6 +60,7 @@ export function mergeRecords(state, remote) {
     const local = new Map(state[list].map((r) => [r[key], r]));
     for (const r of remote[list] || []) {
       const mine = local.get(r[key]);
+      if (tab === 'People') r.role = normRole(r.role);
       if (!mine) { state[list].push(r); res.added++; continue; }
       if (JSON.stringify(mine) === JSON.stringify(r)) continue;
       if (tab === 'Audit') continue;
