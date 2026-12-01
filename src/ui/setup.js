@@ -1,5 +1,6 @@
 import { h, field, chip } from './dom.js';
 import { CATEGORIES } from '../rules.js';
+import { teamsSection } from './teams.js';
 import { updatePerson, addPerson, renamePerson, visiblePeople, ROLES, addProject, addLeave, removeLeave, addHoliday, removeHoliday } from '../store.js';
 
 function simpleForm(onSubmit, ...controls) {
@@ -29,9 +30,11 @@ export function setupView(ctx) {
     canEdit ? h('select', { class: 'small', 'aria-label': `Role for ${p.name}`, onChange: (ev) => { const r = updatePerson(state, p.id, { role: ev.target.value }, by, actorId); if (r.ok) ctx.commit(); else { ctx.toast(r.issues[0].msg, true); ctx.rerender(); } } }, ROLES.map((r) => h('option', { value: r, selected: r === p.role }, LABEL[r]))) : null);
   const shown = by === undefined ? state.people : visiblePeople(state, by);
   root.append(h('section', { class: 'card' }, h('h3', {}, 'People'),
-    h('p', { class: 'muted' }, 'Members see only their own entries. A team leader also sees everyone on their team. An admin (owner) sees everyone. Roles are tied to each person\'s Google email, and only an admin can change them.'),
+    h('p', { class: 'muted' }, 'Members see only their own entries. A team leader also sees everyone on their team. An admin (owner) sees everyone. You are always yourself when signed in, matched by your Google email. Only an admin can change roles and teams.'),
     h('ul', { class: 'plain' }, shown.map(personRow)), teamList,
     !canEdit ? null : simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value, email: email.value, team: team.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, role, team, email)));
+
+  root.append(teamsSection(ctx));
 
   // Projects
   const pname = h('input', { type: 'text', placeholder: 'Project name', required: true });
