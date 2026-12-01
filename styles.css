@@ -172,3 +172,4 @@ button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } bu
 .card.notice { border-color:var(--accent,#1a73e8); }
 .row.stack { flex-direction:column; align-items:stretch; } .row.stack button { width:100%; }
 .switchlink { white-space:nowrap; }
+.sheet .card input[type=text] { width:100%; box-sizing:border-box; margin:.3rem 0; }
