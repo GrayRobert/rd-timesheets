@@ -13,6 +13,7 @@ import { reportView } from './ui/report.js';
 import { session } from './auth.js';
 import { addPerson, claimPerson } from './store.js';
 import { wizardView, setWizardOpen } from './ui/wizard.js';
+import { googleNeeds } from './ui/selfhost.js';
 import { shouldOpenWizard, getCompletion } from './setupflow.js';
 import { startAutoSync, onStatus, status as syncStatus, reconnect } from './autosync.js';
 import { demoState } from './demo.js';
@@ -81,6 +82,7 @@ function onboarding() {
   return h('section', { class: 'card' },
     h('h2', {}, 'Welcome'),
     h('p', {}, 'A time tracker for small software teams claiming the Irish R&D tax credit. Everything stays in this browser.'),
+    googleNeeds(),
     h('p', { class: 'muted' }, 'Add yourself on the Setup tab to start, or load demo data to look around.'),
     h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => ctx.go('setup') }, 'Go to Setup'), h('button', { onClick: () => ctx.replaceState(demoState()) }, 'Load demo data')));
 }
