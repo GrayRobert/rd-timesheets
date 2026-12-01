@@ -424,3 +424,16 @@ test('sheet link helpers parse links and remember the last Sheet', () => {
   assert.equal(SH.parseSheetId('1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0'), '1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0');
   assert.equal(SH.parseSheetId('hello'), '');
 });
+
+test('reassignEmail moves the email to the entry owner and keeps role', () => {
+  const { s, alex, base } = setup();
+  s.entries.push({ ...base, id: 'e-test' });
+  const g = S.addPerson(s, { name: 'guitar121', role: 'reviewer', email: 'g@example.com' }, 'test').person;
+  assert.deepEqual(S.claimCandidates(s, g.id).map((p) => p.id), [alex.id]);
+  assert.equal(S.actorHasEntries(s, g.id), false);
+  const r = S.reassignEmail(s, g.id, alex.id);
+  assert.equal(r.ok, true);
+  assert.equal(alex.email, 'g@example.com'); assert.equal(alex.role, 'reviewer');
+  assert.equal(g.email, undefined);
+  assert.equal(S.reassignEmail(s, g.id, alex.id).ok, false);
+});
