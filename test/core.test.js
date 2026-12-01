@@ -309,3 +309,9 @@ test('sheet tables round trip and merge takes the newer row', () => {
   const older = JSON.parse(JSON.stringify(rec)); older.entries[0].description = 'old'; older.entries[0].updatedAt = '2000-01-01T00:00:00.000Z';
   assert.equal(mergeRecords(local, older).updated, 0);
 });
+
+import { humanApiError } from '../src/sheets.js';
+test('google errors are human readable', () => {
+  assert.match(humanApiError(403, 'Google Sheets API has not been used in project 1 before or it is disabled.'), /Enable/);
+  assert.match(humanApiError(500, 'boom'), /boom/);
+});
