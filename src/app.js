@@ -12,7 +12,7 @@ import { dataView } from './ui/data.js';
 import { reportView } from './ui/report.js';
 import { session } from './auth.js';
 import { addPerson, claimPerson } from './store.js';
-import { wizardView, setWizardOpen } from './ui/wizard.js';
+import { wizardView, setWizardOpen, wizardOpen } from './ui/wizard.js';
 import { googleNeeds } from './ui/selfhost.js';
 import { shouldOpenWizard, getCompletion } from './setupflow.js';
 import { startAutoSync, onStatus, status as syncStatus, reconnect, syncQuiet, isDirty, repaint } from './autosync.js';
@@ -43,7 +43,14 @@ function paintSync(st) {
     : st.kind === 'expired' ? two('Signed out', dirty ? 'Changes kept on this device. Tap to sign in' : 'All changes synced. Tap to sign in')
     : st.kind === 'error' ? two('⚠ Sync failed', dirty ? 'Changes kept on this device. Tap for details' : 'Tap for details') : []));
 }
-onStatus(paintSync);
+// Gentle reconnect prompt: once per expiry, only with a linked Sheet, never over the wizard, a form or another sheet.
+function maybeAskReconnect() {
+  if (syncStatus.kind !== 'expired') { ui.askedReconnect = false; return; }
+  if (ui.askedReconnect || ui.reconnect || !(state.sync && state.sync.sheetId)) return;
+  if (wizardOpen() || ui.draft || ui.editing || ui.more || ui.quick || ui.manual) return;
+  ui.askedReconnect = true; ui.reconnect = true; render();
+}
+onStatus((st) => { paintSync(st); maybeAskReconnect(); });
 const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
 let toastTimer = null;
 
@@ -117,6 +124,12 @@ function render() {
     h('button', { class: moreActive || ui.more ? 'active' : '', onClick: () => { ui.more = !ui.more; render(); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, '⋯'), h('span', { class: 'tl' }, 'More')));
   const closeMore = () => { ui.more = false; render(); };
   const moreRow = ([k, l, ic]) => h('button', { class: `morerow${k === ui.route ? ' active' : ''}`, 'aria-current': k === ui.route ? 'page' : null, onClick: () => { ui.more = false; ctx.go(k); } }, h('span', { class: 'ic', 'aria-hidden': 'true' }, ic), h('span', { class: 'tl' }, l));
+  const dismissReconnect = () => { ui.reconnect = false; render(); };
+  const reconnectSheet = ui.reconnect ? h('div', { class: 'sheet-wrap', onClick: (ev) => { if (ev.target === ev.currentTarget) dismissReconnect(); } },
+    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'Reconnect to Google' }, h('div', { class: 'card' },
+      h('h3', {}, 'Your Google session expired'),
+      h('p', {}, 'Reconnect to keep syncing? Your changes are safe on this device either way, and the app works offline until you do.'),
+      h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { ui.reconnect = false; render(); reconnect(ctx); } }, 'Reconnect'), h('button', { onClick: dismissReconnect }, 'Not now'))))) : null;
   const moreMenu = ui.more ? h('div', { class: 'sheet-wrap moresheet', onClick: (ev) => { if (ev.target === ev.currentTarget) closeMore(); } },
     h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'More' },
       h('div', { class: 'moresheet-rows' }, TABS.filter(([k]) => MORE.includes(k)).map(moreRow)),
@@ -128,7 +141,7 @@ function render() {
       h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title), syncEl,
         email ? h('div', { class: 'who' }, h('span', { class: 'signed', title: email }, actor ? actor.name : email), actor ? h('span', { class: 'role' }, actor.role) : null) : state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.role) : null) : null),
       h('main', {}, body)),
-    bottom, moreMenu || '', wizardView(ctx) || '', toastEl);
+    bottom, moreMenu || '', reconnectSheet || '', wizardView(ctx) || '', toastEl);
 }
 
 window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (TABS.some(([k]) => k === r) && r !== ui.route) { ui.route = r; render(); } });
