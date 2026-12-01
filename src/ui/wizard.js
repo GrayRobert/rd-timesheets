@@ -26,7 +26,7 @@ async function run(ctx, label, fn) {
 const RENDER = {
   signin(ctx) {
     const email = ctx.signedInAs;
-    if (email) return { done: true, body: [h('p', {}, `Signed in as ${email}.`), h('p', { class: 'muted' }, 'Your sign-in ties your role to your Google email. The token stays in memory only.')] };
+    if (email) return { done: true, body: [h('p', {}, `Signed in as ${email}.`), h('p', { class: 'muted' }, 'Your sign-in ties your role to your Google email. The sign-in token stays in this browser tab only and lasts about an hour.')] };
     return { done: false, body: [
       googleNeeds(),
       h('p', {}, 'Sign in with Google to sync your team\'s time to a Google Sheet and to get a real role.'),
