@@ -11,7 +11,7 @@ import { setupView } from './ui/setup.js';
 import { dataView } from './ui/data.js';
 import { reportView } from './ui/report.js';
 import { session } from './auth.js';
-import { addPerson, claimPerson, claimCandidates, actorHasEntries, reassignEmail, visiblePeople, canSee } from './store.js';
+import { addPerson, claimPerson, claimCandidates, actorHasEntries, reassignEmail, visiblePeople, canSee, renamePerson, suggestName } from './store.js';
 import { wizardView, setWizardOpen, wizardOpen } from './ui/wizard.js';
 import { googleNeeds } from './ui/selfhost.js';
 import { shouldOpenWizard, getCompletion } from './setupflow.js';
@@ -99,7 +99,7 @@ function unmatched(email) {
     first ? h('p', { class: 'muted' }, 'Nobody is set up yet. You can add yourself as the first admin (owner).') : h('p', { class: 'muted' }, 'Ask an admin to add your email on the Setup tab. Until then you cannot record time or review.'),
     first ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => { const r = addPerson(state, { name: email.split('@')[0], role: 'admin', email }, 'setup'); if (r.ok) { ctx.setActor(r.person.id); ctx.commit(); } } }, 'Add me as reviewer')) : null,
     claimable.length ? h('div', {}, h('p', { class: 'muted' }, noReviewer ? 'There is no admin with an email yet, so you can claim a person from the list. Claiming makes that person the admin (owner) and links it to your Google email.' : 'You can claim a person that has no email yet.'),
-      h('div', { class: 'row actions' }, claimable.map((p) => h('button', { class: 'primary', onClick: () => { const r = claimPerson(state, p.id, email); if (r.ok) { ctx.setActor(p.id); ctx.commit(); ctx.toast(`Linked ${email} to ${p.name}.`); } else ctx.toast(r.issues[0].msg, true); } }, `I am ${p.name}`)))) : null);
+      h('div', { class: 'row actions' }, claimable.map((p) => h('button', { class: 'primary', onClick: () => { const r = claimPerson(state, p.id, email); if (r.ok) { ctx.setActor(p.id); ui.rename = p.id; ctx.commit(); ctx.toast(`Linked ${email} to ${p.name}.`); } else ctx.toast(r.issues[0].msg, true); } }, `I am ${p.name}`)))) : null);
 }
 
 // Signed in as a person with no entries while the entries sit under someone with no email: ask, never switch silently.
@@ -118,8 +118,21 @@ function claimSheet() {
       h('h3', {}, 'Which person are you?'),
       h('p', {}, `You are signed in as ${ci.actor.name}, who has no time entries. The entries on this tracker belong to ${ci.cands.map((p) => p.name).join(', ')}.`),
       h('p', { class: 'muted' }, 'If one of them is you, link your email to them. Nothing is deleted, and your entries stay as they are.'),
-      h('div', { class: 'row actions stack' }, ci.cands.map((p) => h('button', { class: 'primary', onClick: () => { const r = reassignEmail(state, ci.actor.id, p.id); if (r.ok) { ui.claim = false; ui.viewAs = ''; ctx.setActor(p.id); ui.draft = null; ui.editing = null; ctx.commit(); ctx.toast(`Linked ${ctx.signedInAs} to ${p.name}.`); } else ctx.toast(r.issues[0].msg, true); } }, `Use ${p.name} as me`)),
+      h('div', { class: 'row actions stack' }, ci.cands.map((p) => h('button', { class: 'primary', onClick: () => { const r = reassignEmail(state, ci.actor.id, p.id); if (r.ok) { ui.claim = false; ui.viewAs = ''; ctx.setActor(p.id); ui.draft = null; ui.editing = null; ui.rename = p.id; ctx.commit(); ctx.toast(`Linked ${ctx.signedInAs} to ${p.name}.`); } else ctx.toast(r.issues[0].msg, true); } }, `Use ${p.name} as me`)),
         h('button', { onClick: close }, `Stay as ${ci.actor.name}`)))));
+}
+function renameSheet() {
+  const p = ui.rename && state.people.find((x) => x.id === ui.rename);
+  if (!p) return null;
+  const input = h('input', { type: 'text', value: suggestName(p.name), 'aria-label': 'Your name' });
+  const close = () => { ui.rename = ''; render(); };
+  const save = () => { const r = renamePerson(state, p.id, input.value, ctx.realActor() || undefined, ctx.signedInAs || 'setup'); if (r.ok) { ui.rename = ''; ctx.commit(); ctx.toast(`Saved. You are ${r.person.name}.`); } else ctx.toast(r.issues[0].msg, true); };
+  return h('div', { class: 'sheet-wrap', onClick: (ev) => { if (ev.target === ev.currentTarget) close(); } },
+    h('div', { class: 'sheet', role: 'dialog', 'aria-label': 'What should we call you' }, h('div', { class: 'card' },
+      h('h3', {}, 'What should we call you?'),
+      h('p', {}, `Your entries were recorded under "${p.name}". Type your own name so the header and reports show you. Your entries stay as they are.`),
+      input,
+      h('div', { class: 'row actions stack' }, h('button', { class: 'primary', onClick: save }, 'Save name'), h('button', { onClick: close }, `Keep "${p.name}"`)))));
 }
 function claimNote() {
   const ci = claimInfo();
@@ -186,7 +199,7 @@ function render() {
       h('header', { class: 'top' }, h('h1', {}, ui.route === 'time' ? 'Time tracker' : title), syncEl,
         email ? (me && visiblePeople(state, me).length > 1 ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Viewing as'), viewPicker, actor ? h('span', { class: 'role' }, actor.team ? `${actor.role} · ${actor.team}` : actor.role) : null, claimInfo() ? h('button', { class: 'switchlink', type: 'button', onClick: (ev) => { ev.preventDefault(); ui.claim = true; render(); } }, 'Not me?') : null) : h('div', { class: 'who' }, h('span', { class: 'signed', title: email }, actor ? actor.name : email), actor ? h('span', { class: 'role' }, actor.team ? `${actor.role} · ${actor.team}` : actor.role) : null, claimInfo() ? h('button', { class: 'switchlink', onClick: () => { ui.claim = true; render(); } }, 'Not me?') : null)) : state.people.length ? h('label', { class: 'who' }, h('span', { class: 'sr' }, 'Acting as'), picker, actor ? h('span', { class: 'role' }, actor.team ? `${actor.role} · ${actor.team}` : actor.role) : null) : null),
       h('main', {}, body)),
-    bottom, moreMenu || '', claimSheet() || '', reconnectSheet || '', wizardView(ctx) || '', toastEl);
+    bottom, moreMenu || '', claimSheet() || '', renameSheet() || '', reconnectSheet || '', wizardView(ctx) || '', toastEl);
 }
 
 window.addEventListener('hashchange', () => { const r = location.hash.slice(1); if (TABS.some(([k]) => k === r) && r !== ui.route) { ui.route = r; render(); } });
