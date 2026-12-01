@@ -184,3 +184,11 @@ form.inline input, form.inline select { flex:1 1 100%; min-height:44px; } form.i
 .card.empty { text-align:center; padding:1.2rem 1rem; }
 input[type=file] { width:100%; padding:.5rem; border:1px dashed var(--line); border-radius:8px; background:#fff; }
 .card h3 + .muted { margin-top:-.2rem; }
+/* header fits any phone width: title and sync on row one, person selector and role on row two */
+.top h1 { white-space:nowrap; min-width:0; }
+.who { min-width:0; } .who select { min-width:0; text-overflow:ellipsis; } .role { white-space:nowrap; flex:none; }
+@media (max-width:700px) {
+  .top { flex-wrap:wrap; row-gap:.4rem; } .top h1 { flex:1 1 auto; }
+  .who { flex:1 1 100%; } .who select { flex:1 1 auto; max-width:none; }
+}
+html, body { overflow-x:hidden; }
