@@ -3,9 +3,11 @@ import { buildReport, reportTable } from '../report.js';
 import { csvCell } from './data.js';
 import { session } from '../auth.js';
 import { syncNow } from './google.js';
+import { scopedState } from '../store.js';
 
 export function reportView(ctx) {
-  const { state } = ctx;
+  const real = ctx.realActor() || ctx.actor();
+  const state = ctx.signedInAs && real ? scopedState(ctx.state, real) : ctx.state;
   const years = [...new Set([...state.entries.map((e) => e.date.slice(0, 4)), ctx.today().slice(0, 4)])].sort().reverse();
   if (!ctx.ui.year || !years.includes(ctx.ui.year)) ctx.ui.year = years[0];
   const r = buildReport(state, ctx.ui.year);
