@@ -324,3 +324,53 @@ test('first signed-in user can claim a person, then it is locked', () => {
   assert.equal(a.role, 'reviewer'); assert.equal(a.email, 'r@x.com');
   assert.equal(S.claimPerson(s, b.id, 'evil@x.com').ok, false);
 });
+
+import { activeSteps, shouldOpenWizard, syncDue, loadPrefs, savePrefs, safeToRedraw, DEFAULT_PREFS } from '../src/setupflow.js';
+import { looksLikeTracker } from '../src/sheets.js';
+
+const memStore = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = v; } }; };
+
+test('wizard steps depend on the chosen mode', () => {
+  assert.deepEqual(activeSteps('').map((x) => x.id), ['signin', 'mode', 'finish']);
+  assert.deepEqual(activeSteps('new').map((x) => x.id), ['signin', 'mode', 'owner', 'sheet', 'prefs', 'finish']);
+  assert.deepEqual(activeSteps('join').map((x) => x.id), ['signin', 'mode', 'pick', 'finish']);
+});
+
+test('wizard opens only on a raw app that has not finished or skipped it', () => {
+  const raw = S.createState();
+  assert.equal(shouldOpenWizard(raw, ''), true);
+  assert.equal(shouldOpenWizard(raw, 'skipped'), false);
+  assert.equal(shouldOpenWizard(raw, 'done'), false);
+  S.addPerson(raw, { name: 'A' }, 'x');
+  assert.equal(shouldOpenWizard(raw, ''), false);
+  const synced = S.createState(); synced.sync = { sheetId: 'abc' };
+  assert.equal(shouldOpenWizard(synced, ''), false);
+});
+
+test('auto-sync prefs default to on every 5 minutes and round trip', () => {
+  const st = memStore();
+  assert.deepEqual(loadPrefs(st), DEFAULT_PREFS);
+  savePrefs({ autoSync: false, syncMinutes: 15 }, st);
+  assert.deepEqual(loadPrefs(st), { autoSync: false, syncMinutes: 15 });
+  savePrefs({ autoSync: true, syncMinutes: 7 }, st);
+  assert.equal(loadPrefs(st).syncMinutes, 5);
+});
+
+test('auto-sync timing and safe redraw', () => {
+  const base = { prefs: DEFAULT_PREFS, hasSheet: true, signedIn: true, running: false, lastAt: 0, now: 1000000 };
+  assert.equal(syncDue(base), true);
+  assert.equal(syncDue({ ...base, lastAt: base.now - 60000 }), false);
+  assert.equal(syncDue({ ...base, lastAt: base.now - 5 * 60000 }), true);
+  assert.equal(syncDue({ ...base, running: true }), false);
+  assert.equal(syncDue({ ...base, signedIn: false }), false);
+  assert.equal(syncDue({ ...base, prefs: { ...DEFAULT_PREFS, autoSync: false } }), false);
+  assert.equal(safeToRedraw({}, 'INPUT'), false);
+  assert.equal(safeToRedraw({ editing: {} }, 'BODY'), false);
+  assert.equal(safeToRedraw({}, 'BODY'), true);
+});
+
+test('only a real tracker Sheet is accepted when joining', () => {
+  const t = stateToTables(S.createState());
+  assert.equal(looksLikeTracker(t), true);
+  assert.equal(looksLikeTracker({ Sheet1: [['a']] }), false);
+});
