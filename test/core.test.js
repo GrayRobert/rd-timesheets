@@ -456,3 +456,15 @@ test('roles: legacy values migrate, visibility follows member / leader / admin',
   assert.deepEqual(S.scopedState(s, lead).entries.map((e) => e.id), ['e1']);
   assert.equal(S.updatePerson(s, adm.id, { role: 'member' }, adm, 'x').ok, false); // last admin
 });
+
+test('renamePerson and suggestName', () => {
+  const s = S.createState();
+  const a = S.addPerson(s, { name: 'Alex (engineer)', role: 'admin' }, 'x').person;
+  const b = S.addPerson(s, { name: 'B', role: 'member' }, 'x').person;
+  assert.equal(S.suggestName('Alex (engineer)'), 'Alex'); assert.equal(S.suggestName('Sam (Reviewer)'), 'Sam'); assert.equal(S.suggestName('Kim'), 'Kim');
+  assert.equal(S.renamePerson(s, a.id, '  Robert  ', a, 'x').ok, true); assert.equal(a.name, 'Robert');
+  assert.equal(S.renamePerson(s, a.id, '', a, 'x').ok, false);
+  assert.equal(S.renamePerson(s, a.id, 'Nope', b, 'x').ok, false); // a member cannot rename someone else
+  assert.equal(S.renamePerson(s, b.id, 'Bee', b, 'x').ok, true); // but can rename themselves
+  assert.equal(S.renamePerson(s, b.id, 'Boss', a, 'x').ok, true); // admin can rename anyone
+});
