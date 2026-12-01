@@ -122,6 +122,22 @@ export function updatePerson(state, id, { email, role, team }, by, actor) {
   return { ok: true, person: p };
 }
 
+// Rename a person. A signed-in admin may rename anyone, anyone may rename themselves (`by` is the signed-in person).
+export function renamePerson(state, id, name, by, actor) {
+  const p = state.people.find((x) => x.id === id);
+  if (!p) return { ok: false, issues: [{ level: 'error', msg: 'Unknown person.' }] };
+  name = (name || '').trim();
+  if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Name is required.' }] };
+  if (by !== undefined && (!by || (by.role !== 'admin' && by.id !== id))) return { ok: false, issues: [{ level: 'error', msg: 'Only an admin can rename other people.' }] };
+  if (name === p.name) return { ok: true, person: p };
+  const before = clone(p);
+  p.name = name; p.updatedAt = new Date().toISOString();
+  audit(state, actor, 'rename', 'person', id, before, clone(p));
+  return { ok: true, person: p };
+}
+// Names carried over from old data can end in " (engineer)" or " (reviewer)". Suggest the name without it.
+export const suggestName = (n) => String(n || '').replace(/\s*\((engineer|reviewer|member|admin|leader)\)\s*$/i, '').trim() || String(n || '');
+
 // Bootstrap: with no reviewer linked to an email yet, a signed-in user may claim a person that has no email.
 // The claimed person becomes the admin (owner). Once any admin has an email, only admins can change people.
 export function claimPerson(state, id, email) {
