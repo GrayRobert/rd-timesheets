@@ -145,3 +145,20 @@ button.play { border:0; background:none; color:var(--brand); min-height:40px; mi
 .rline.strong { font-weight:700; } .rline .rn { text-align:right; font-variant-numeric:tabular-nums; } .rline .rl { overflow-wrap:anywhere; }
 .btnlink { display:inline-flex; align-items:center; min-height:44px; padding:0 1rem; border:1px solid var(--line); border-radius:.6rem; color:var(--brand); text-decoration:none; background:#fff; }
 .signed { font-size:.85rem; max-width:9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.wizard { position:fixed; inset:0; z-index:60; background:var(--bg,#f1f5f9); overflow:auto; padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.wizard .wrap { max-width:34rem; margin:0 auto; padding:1rem; }
+.wsteps { display:flex; gap:.3rem; list-style:none; padding:0; margin:.6rem 0; flex-wrap:wrap; }
+.wsteps li { display:flex; align-items:center; gap:.3rem; font-size:.75rem; color:var(--muted); }
+.wsteps .wdot { width:1.4rem; height:1.4rem; border-radius:50%; border:1px solid var(--line); display:inline-flex; align-items:center; justify-content:center; background:#fff; }
+.wsteps li.cur { color:var(--brand); font-weight:700; } .wsteps li.cur .wdot { background:var(--brand); color:#fff; border-color:var(--brand); } .wsteps li.past .wdot { background:var(--info-bg); color:var(--brand); }
+.wsteps li:not(:last-child)::after { content:''; width:.7rem; border-top:1px solid var(--line); }
+button.big { width:100%; min-height:52px; font-size:1.05rem; margin:.5rem 0; }
+button.choice { display:flex; flex-direction:column; align-items:flex-start; text-align:left; width:100%; gap:.2rem; padding:.8rem 1rem; margin:.4rem 0; background:#fff; border:1px solid var(--line); border-radius:.7rem; min-height:64px; }
+button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } button.choice.on { border-color:var(--brand); }
+.explain { background:var(--info-bg,#eef6ff); border-radius:.6rem; padding:.7rem .9rem; margin:.6rem 0; font-size:.88rem; } .explain ol { margin:.4rem 0 0; padding-left:1.2rem; }
+.check { display:flex; align-items:center; gap:.6rem; min-height:44px; } .check input { width:1.3rem; height:1.3rem; }
+.wnav { margin-top:.6rem; } .wmsg { margin:.6rem 0 0; display:flex; align-items:center; gap:.5rem; }
+.spin { width:.9rem; height:.9rem; border:2px solid var(--line); border-top-color:var(--brand); border-radius:50%; display:inline-block; animation:rdspin .8s linear infinite; }
+@keyframes rdspin { to { transform:rotate(360deg); } }
+.syncind { border:0; background:none; font-size:.72rem; color:var(--muted); display:inline-flex; align-items:center; gap:.3rem; min-height:32px; padding:0 .3rem; }
+.syncind.error { color:var(--bad); } .syncind.expired { color:var(--brand); font-weight:600; } .syncind[hidden] { display:none; }
