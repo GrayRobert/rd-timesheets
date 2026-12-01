@@ -380,3 +380,11 @@ test('client id shape check', () => {
   assert.equal(isValidClientId('704900007464-68g1q0c1nucagif0cob35vv74k3t6dev.apps.googleusercontent.com'), true);
   assert.equal(isValidClientId('nope'), false);
 });
+
+import { isValidApiKey, appIdFromClientId } from '../src/picker.js';
+test('api key shape and app id from client id', () => {
+  assert.equal(isValidApiKey('AIzaSyBWS6A54zWm4YdDqiZTDpljl_ci53qP-9I'), true);
+  assert.equal(isValidApiKey('nope'), false);
+  assert.equal(appIdFromClientId('704900007464-68g1q0c1nucagif0cob35vv74k3t6dev.apps.googleusercontent.com'), '704900007464');
+  assert.equal(appIdFromClientId('x'), '');
+});
