@@ -18,19 +18,22 @@ export function reviewView(ctx) {
   const locked = state.periods.filter((p) => p.status === 'locked' && mine(p));
   const proposals = state.items.filter((i) => i.proposal);
 
-  root.append(h('section', { class: 'card' }, h('h3', {}, 'Submitted periods'),
-    submitted.length ? submitted.map((p) => periodCard(ctx, p, actor, personName)) : h('p', { class: 'muted' }, 'Nothing waiting.')));
-  root.append(h('section', { class: 'card' }, h('h3', {}, 'Work items awaiting review'),
-    proposals.length ? h('ul', { class: 'plain' }, proposals.map((i) => h('li', {}, `${i.key}: ${i.title}`))) : h('p', { class: 'muted' }, actor.role === 'admin' ? 'None. Review them on the Items tab.' : 'None. An admin decides work items.')));
-  root.append(h('section', { class: 'card' }, h('h3', {}, 'Locked periods'),
-    locked.length ? locked.map((p) => {
+  if (!submitted.length && !proposals.length && !locked.length) {
+    root.append(h('section', { class: 'card empty' }, h('h3', {}, 'All clear'), h('p', { class: 'muted' }, actor.role === 'admin' ? 'Nothing is waiting for review. Submitted periods and proposed work items show up here.' : 'Nothing is waiting for review. Submitted periods from your team show up here.')));
+  }
+  if (submitted.length) root.append(h('section', { class: 'card' }, h('h3', {}, 'Submitted periods'), submitted.map((p) => periodCard(ctx, p, actor, personName))));
+  if (proposals.length) root.append(h('section', { class: 'card' }, h('h3', {}, 'Work items awaiting review'),
+    h('ul', { class: 'plain' }, proposals.map((i) => h('li', {}, `${i.key}: ${i.title}`))),
+    actor.role === 'admin' ? h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => ctx.go('items') }, 'Open Items to decide')) : h('p', { class: 'muted' }, 'An admin decides work items.')));
+  if (locked.length) root.append(h('section', { class: 'card' }, h('h3', {}, 'Locked periods'),
+    locked.map((p) => {
       const reason = h('input', { type: 'text', placeholder: 'Reason for reopening' });
       const m = h('p', { class: 'issues err-text' });
       return h('div', { class: 'sub' }, h('strong', {}, `${personName(p.person)} ${p.month}`), ` locked ${p.approvedAt ? p.approvedAt.slice(0, 10) : ''}`, p.amendments.length ? chip(`${p.amendments.length} amendment(s)`, 'info') : null,
         reason, m, h('button', { onClick: () => { const r = reopenPeriod(state, p.person, p.month, actor, reason.value); if (!r.ok) { m.textContent = r.issues[0].msg; return; } ctx.commit(); } }, 'Reopen'));
-    }) : h('p', { class: 'muted' }, 'No locked periods.')));
+    })));
 
-  root.append(h('section', { class: 'card' }, h('h3', {}, 'Audit trail (latest 40)'),
+  root.append(h('section', { class: 'card' }, h('h3', {}, 'Audit trail'), h('p', { class: 'muted' }, 'Latest 40 changes, with who did them.'),
     h('ul', { class: 'plain audit' }, scopedState(state, actor).audit.slice(-40).reverse().map((a) => h('li', {}, `${a.ts.slice(0, 16).replace('T', ' ')} · ${personName(a.actor)} · ${a.action} ${a.kind} ${a.refId}`)))));
   return root;
 }
