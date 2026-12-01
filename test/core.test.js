@@ -316,14 +316,6 @@ test('google errors are human readable', () => {
   assert.match(humanApiError(500, 'boom'), /boom/);
 });
 
-test('first signed-in user can claim a person, then it is locked', () => {
-  const s = S.createState();
-  const a = S.addPerson(s, { name: 'Robert' }, 'x').person;
-  const b = S.addPerson(s, { name: 'Other' }, 'x').person;
-  assert.equal(S.claimPerson(s, a.id, 'r@x.com').ok, true);
-  assert.equal(a.role, 'admin'); assert.equal(a.email, 'r@x.com');
-  assert.equal(S.claimPerson(s, b.id, 'evil@x.com').ok, false);
-});
 
 import { activeSteps, shouldOpenWizard, syncDue, loadPrefs, savePrefs, safeToRedraw, DEFAULT_PREFS } from '../src/setupflow.js';
 import { looksLikeTracker } from '../src/sheets.js';
@@ -332,7 +324,7 @@ const memStore = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] :
 
 test('wizard steps depend on the chosen mode', () => {
   assert.deepEqual(activeSteps('').map((x) => x.id), ['signin', 'mode', 'finish']);
-  assert.deepEqual(activeSteps('new').map((x) => x.id), ['signin', 'mode', 'owner', 'sheet', 'prefs', 'finish']);
+  assert.deepEqual(activeSteps('new').map((x) => x.id), ['signin', 'mode', 'owner', 'people', 'teams', 'sheet', 'prefs', 'finish']);
   assert.deepEqual(activeSteps('join').map((x) => x.id), ['signin', 'mode', 'pick', 'finish']);
 });
 
@@ -425,17 +417,54 @@ test('sheet link helpers parse links and remember the last Sheet', () => {
   assert.equal(SH.parseSheetId('hello'), '');
 });
 
-test('reassignEmail moves the email to the entry owner and keeps role', () => {
+test('ensureSelf: own person by email, first becomes admin, entries stay with their owner', () => {
   const { s, alex, base } = setup();
   s.entries.push({ ...base, id: 'e-test' });
-  const g = S.addPerson(s, { name: 'guitar121', role: 'admin', email: 'g@example.com' }, 'test').person;
-  assert.deepEqual(S.claimCandidates(s, g.id).map((p) => p.id), [alex.id]);
-  assert.equal(S.actorHasEntries(s, g.id), false);
-  const r = S.reassignEmail(s, g.id, alex.id);
-  assert.equal(r.ok, true);
-  assert.equal(alex.email, 'g@example.com'); assert.equal(alex.role, 'admin');
-  assert.equal(g.email, undefined);
-  assert.equal(S.reassignEmail(s, g.id, alex.id).ok, false);
+  const a = S.ensureSelf(s, 'G@Example.com', 'g@example.com');
+  assert.equal(a.created, true); assert.equal(a.person.role, 'admin'); assert.equal(a.person.email, 'g@example.com');
+  assert.equal(S.ensureSelf(s, 'g@example.com').created, false);
+  const b = S.ensureSelf(s, 'n@example.com');
+  assert.equal(b.person.role, 'member');
+  assert.equal(s.entries[0].person, alex.id);
+});
+
+test('teams: create, leader, rename, disband, admin only', () => {
+  const s = S.createState();
+  const adm = S.addPerson(s, { name: 'Owner', role: 'admin' }, 'x').person;
+  const a = S.addPerson(s, { name: 'A' }, 'x').person;
+  const b = S.addPerson(s, { name: 'B' }, 'x').person;
+  assert.equal(S.createTeam(s, 'Core', a.id, a, a.id).ok, false);
+  assert.equal(S.createTeam(s, 'Core', a.id, adm, adm.id).ok, true);
+  assert.equal(a.role, 'leader'); assert.equal(a.team, 'Core');
+  assert.equal(S.createTeam(s, 'core', b.id, adm, adm.id).ok, false);
+  S.updatePerson(s, b.id, { team: 'Core' }, adm, adm.id);
+  assert.equal(S.listTeams(s)[0].members.length, 2);
+  S.setTeamLeader(s, 'Core', b.id, adm, adm.id);
+  assert.equal(a.role, 'member'); assert.equal(b.role, 'leader');
+  assert.equal(S.listTeams(s)[0].leader.id, b.id);
+  S.renameTeam(s, 'Core', 'Platform', adm, adm.id);
+  assert.equal(a.team, 'Platform');
+  S.disbandTeam(s, 'Platform', adm, adm.id);
+  assert.equal(S.listTeams(s).length, 0); assert.equal(b.role, 'member');
+  assert.ok(s.audit.some((x) => x.actor === adm.id));
+});
+
+test('acting on someone else: leader/admin allowed, audited as the actor; outsiders blocked', () => {
+  const s = S.createState();
+  const adm = S.addPerson(s, { name: 'Owner', role: 'admin' }, 'x').person;
+  const lead = S.addPerson(s, { name: 'Lead', role: 'leader', team: 'Core' }, 'x').person;
+  const m = S.addPerson(s, { name: 'M', team: 'Core' }, 'x').person;
+  const o = S.addPerson(s, { name: 'O', team: 'Other' }, 'x').person;
+  const mk = (p) => ({ person: p.id, date: '2026-06-01', start: '09:00', end: '17:00', projectId: s.projects[0].id, description: 'x' });
+  const r1 = S.saveEntry(s, mk(m), lead.id, { today: '2026-06-02' });
+  assert.equal(r1.ok, true);
+  assert.equal(s.audit[s.audit.length - 1].actor, lead.id);
+  assert.equal(r1.entry.person, m.id);
+  assert.equal(S.saveEntry(s, mk(o), lead.id, { today: '2026-06-02' }).ok, false);
+  assert.equal(S.saveEntry(s, mk(o), adm.id, { today: '2026-06-02' }).ok, true);
+  assert.equal(S.saveEntry(s, mk(lead), m.id, { today: '2026-06-02' }).ok, false);
+  assert.equal(S.deleteEntry(s, r1.entry.id, o.id).ok, false);
+  assert.equal(S.deleteEntry(s, r1.entry.id, lead.id).ok, true);
 });
 
 test('roles: legacy values migrate, visibility follows member / leader / admin', () => {
