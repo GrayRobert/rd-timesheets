@@ -1,6 +1,6 @@
 import { h, field } from './dom.js';
 import { signIn, session } from '../auth.js';
-import { selfHostSection } from './selfhost.js';
+import { selfHostSection, googleNeeds } from './selfhost.js';
 import { addPerson, claimPerson } from '../store.js';
 import { activeSteps, loadPrefs, savePrefs, SYNC_CHOICES, setCompletion } from '../setupflow.js';
 import { syncCore, status } from '../autosync.js';
@@ -28,6 +28,7 @@ const RENDER = {
     const email = ctx.signedInAs;
     if (email) return { done: true, body: [h('p', {}, `Signed in as ${email}.`), h('p', { class: 'muted' }, 'Your sign-in ties your role to your Google email. The token stays in memory only.')] };
     return { done: false, body: [
+      googleNeeds(),
       h('p', {}, 'Sign in with Google to sync your team\'s time to a Google Sheet and to get a real role.'),
       h('p', { class: 'muted' }, 'You will be asked for permission to create and edit Sheets this app creates or that you pick, and to see your email. Nothing else.'),
       h('button', { class: 'primary big', disabled: wz.busy, onClick: () => run(ctx, 'Opening Google...', async () => { const e = await signIn(); ctx.onSignedIn(e); return `Signed in as ${e}.`; }) }, 'Sign in with Google'), selfHostSection(ctx)] };

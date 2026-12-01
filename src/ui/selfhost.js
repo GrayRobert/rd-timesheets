@@ -34,3 +34,13 @@ export function selfHostSection(ctx, { open = false, title = 'Self-hosting: use 
   if (usingCustomClientId() || usingCustomApiKey()) say(status());
   return d;
 }
+
+// Plain statement of the Google dependency, shown before anyone starts setup.
+export function googleNeeds() {
+  return h('div', { class: 'explain' }, h('strong', {}, 'What this app needs from Google'),
+    h('ul', {},
+      h('li', {}, 'Any Google account. A normal Gmail works, and so does Google Workspace.'),
+      h('li', {}, 'Your team data is saved in a Google Sheet in your Drive. That is how it is kept safe and shared between people.'),
+      h('li', {}, 'A Google Cloud project with an OAuth client and a Picker API key. The copy on grayrobert.github.io has these built in. If you host your own copy you create your own, free, see Self-hosting below.'),
+      h('li', {}, 'Without Google the app still works, on this device only.')));
+}
