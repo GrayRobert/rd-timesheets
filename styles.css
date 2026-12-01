@@ -162,3 +162,5 @@ button.choice span { color:var(--muted); font-size:.85rem; font-weight:400; } bu
 @keyframes rdspin { to { transform:rotate(360deg); } }
 .syncind { border:0; background:none; font-size:.72rem; color:var(--muted); display:inline-flex; align-items:center; gap:.3rem; min-height:32px; padding:0 .3rem; }
 .syncind.error { color:var(--bad); } .syncind.expired { color:var(--brand); font-weight:600; } .syncind[hidden] { display:none; }
+
+.sheet-wrap.guide { z-index:200; } .sheet .card ol { padding-left:1.2rem; } .sheet .card ol li { margin:.35rem 0; }
