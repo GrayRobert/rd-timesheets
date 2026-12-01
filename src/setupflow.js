@@ -4,6 +4,8 @@ export const STEP_META = [
   { id: 'signin', title: 'Sign in', modes: null },
   { id: 'mode', title: 'Tracker', modes: null },
   { id: 'owner', title: 'You', modes: ['new'] },
+  { id: 'people', title: 'People', modes: ['new'] },
+  { id: 'teams', title: 'Teams', modes: ['new'] },
   { id: 'sheet', title: 'Sheet', modes: ['new'] },
   { id: 'prefs', title: 'Sync', modes: ['new'] },
   { id: 'pick', title: 'Pick Sheet', modes: ['join'] },
