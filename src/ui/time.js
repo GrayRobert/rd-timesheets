@@ -91,7 +91,7 @@ export function timeView(ctx) {
     desc.addEventListener('keydown', (ev) => { if (ev.key === 'Enter') start(); });
     bar.append(desc, h('div', { class: 'pick' }, project, item), idle,
       h('div', { class: 'ctl' }, h('button', { class: 'start', onClick: start }, 'START'),
-        h('button', { class: 'ghost', onClick: () => { ctx.ui.manual = true; ctx.rerender(); } }, '+ Add time manually')), msg);
+        h('button', { class: 'manual', onClick: () => { ctx.ui.manual = true; ctx.rerender(); } }, '+ Add time manually')), msg);
   }
   root.append(bar);
 
