@@ -138,42 +138,78 @@ export function renamePerson(state, id, name, by, actor) {
 // Names carried over from old data can end in " (engineer)" or " (reviewer)". Suggest the name without it.
 export const suggestName = (n) => String(n || '').replace(/\s*\((engineer|reviewer|member|admin|leader)\)\s*$/i, '').trim() || String(n || '');
 
-// Bootstrap: with no reviewer linked to an email yet, a signed-in user may claim a person that has no email.
-// The claimed person becomes the admin (owner). Once any admin has an email, only admins can change people.
-export function claimPerson(state, id, email) {
+// ---- teams: a team is a name plus one leader. Everyone whose person.team matches the name is a member. ----
+const adminOnly = (by) => (by !== undefined && (!by || by.role !== 'admin') ? { ok: false, issues: [{ level: 'error', msg: 'Only an admin can manage teams.' }] } : null);
+const teamKey = (t) => normTeam(t).toLowerCase();
+export function listTeams(state) {
+  const map = new Map();
+  for (const p of state.people) {
+    const k = teamKey(p.team); if (!k) continue;
+    if (!map.has(k)) map.set(k, { name: normTeam(p.team), leader: null, members: [] });
+    const t = map.get(k); t.members.push(p);
+    if (p.role === 'leader' && !t.leader) t.leader = p;
+  }
+  return [...map.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+export function setTeamLeader(state, name, personId, by, actor) {
+  const bad = adminOnly(by); if (bad) return bad;
+  const key = teamKey(name);
+  const np = state.people.find((p) => p.id === personId);
+  if (!key || !np) return { ok: false, issues: [{ level: 'error', msg: 'Pick a person to lead the team.' }] };
+  const now = new Date().toISOString();
+  for (const p of state.people) {
+    if (p.id !== np.id && teamKey(p.team) === key && p.role === 'leader') { const b = clone(p); p.role = 'member'; p.updatedAt = now; audit(state, actor, 'update', 'person', p.id, b, clone(p)); }
+  }
+  const b = clone(np);
+  np.team = normTeam(name); if (np.role === 'member') np.role = 'leader'; np.updatedAt = now;
+  audit(state, actor, 'update', 'person', np.id, b, clone(np));
+  return { ok: true, person: np };
+}
+export function createTeam(state, name, leaderId, by, actor) {
+  const bad = adminOnly(by); if (bad) return bad;
+  name = normTeam(name);
+  if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Team name is required.' }] };
+  if (listTeams(state).some((t) => teamKey(t.name) === teamKey(name))) return { ok: false, issues: [{ level: 'error', msg: 'That team already exists.' }] };
+  return setTeamLeader(state, name, leaderId, by, actor);
+}
+export function renameTeam(state, oldName, newName, by, actor) {
+  const bad = adminOnly(by); if (bad) return bad;
+  newName = normTeam(newName);
+  if (!newName) return { ok: false, issues: [{ level: 'error', msg: 'Team name is required.' }] };
+  if (teamKey(newName) !== teamKey(oldName) && listTeams(state).some((t) => teamKey(t.name) === teamKey(newName))) return { ok: false, issues: [{ level: 'error', msg: 'That team already exists.' }] };
+  const now = new Date().toISOString();
+  for (const p of state.people) if (teamKey(p.team) === teamKey(oldName)) { const b = clone(p); p.team = newName; p.updatedAt = now; audit(state, actor, 'update', 'person', p.id, b, clone(p)); }
+  return { ok: true };
+}
+export function disbandTeam(state, name, by, actor) {
+  const bad = adminOnly(by); if (bad) return bad;
+  const now = new Date().toISOString();
+  for (const p of state.people) if (teamKey(p.team) === teamKey(name)) { const b = clone(p); delete p.team; if (p.role === 'leader') p.role = 'member'; p.updatedAt = now; audit(state, actor, 'update', 'person', p.id, b, clone(p)); }
+  return { ok: true };
+}
+
+// The signed-in person is always themselves. With no person for their email, they get their own record.
+// The first person with an email becomes the admin (owner).
+export function ensureSelf(state, email, actor) {
   email = (email || '').trim().toLowerCase();
-  const p = state.people.find((x) => x.id === id);
-  if (!p || p.email) return { ok: false, issues: [{ level: 'error', msg: 'That person cannot be claimed.' }] };
-  if (!email || state.people.some((x) => x.email === email)) return { ok: false, issues: [{ level: 'error', msg: 'That email is already linked.' }] };
-  if (state.people.some((x) => x.role === 'admin' && x.email)) return { ok: false, issues: [{ level: 'error', msg: 'An admin is already linked. Ask them to add your email.' }] };
-  const before = clone(p);
-  p.email = email; p.role = 'admin'; p.updatedAt = new Date().toISOString();
-  audit(state, email, 'claim', 'person', id, before, clone(p));
-  return { ok: true, person: p };
+  if (!email) return { ok: false, issues: [{ level: 'error', msg: 'No email.' }] };
+  const have = state.people.find((p) => p.email === email);
+  if (have) return { ok: true, person: have, created: false };
+  const first = !state.people.some((p) => p.role === 'admin' && p.email);
+  const r = addPerson(state, { name: email.split('@')[0], role: first ? 'admin' : 'member', email }, actor || email);
+  return r.ok ? { ...r, created: true } : r;
 }
 
-// Sign-in matched a person with no entries while other people (with no email) own the entries. List who the
-// signed-in user could mean instead. Nothing here changes state.
-export function claimCandidates(state, actorId) {
-  return state.people.filter((p) => p.id !== actorId && !p.email && state.entries.some((e) => e.person === p.id));
+// May `by` change this person's time? Themselves, an admin, or the leader of their team.
+export function canManage(state, by, personId) {
+  if (!by) return false;
+  if (by.id === personId) return true;
+  return canReview(state, by, personId);
 }
-export function actorHasEntries(state, actorId) { return state.entries.some((e) => e.person === actorId); }
-
-// "Use <person> as me": move the signed-in email to the person who owns the entries. The target takes the role
-// the signed-in person had (so reviewer rights are not lost). The old person must have no entries; its email is
-// cleared (not deleted, because deletes do not sync) so one email maps to one person.
-export function reassignEmail(state, fromId, toId) {
-  const from = state.people.find((x) => x.id === fromId), to = state.people.find((x) => x.id === toId);
-  if (!from || !to || from.id === to.id || !from.email) return { ok: false, issues: [{ level: 'error', msg: 'That person cannot be switched to.' }] };
-  if (to.email) return { ok: false, issues: [{ level: 'error', msg: `${to.name} is already linked to ${to.email}.` }] };
-  if (actorHasEntries(state, from.id)) return { ok: false, issues: [{ level: 'error', msg: `${from.name} has entries of their own, so the email stays.` }] };
-  const email = from.email, now = new Date().toISOString();
-  const bf = clone(from), bt = clone(to);
-  delete from.email; from.updatedAt = now;
-  to.email = email; to.role = from.role; if (from.team) to.team = from.team; to.updatedAt = now;
-  audit(state, email, 'reassign-email', 'person', from.id, bf, clone(from));
-  audit(state, email, 'reassign-email', 'person', to.id, bt, clone(to));
-  return { ok: true, person: to };
+function actorBlocked(state, actor, personId) {
+  const by = state.people.find((p) => p.id === actor);
+  if (by && !canManage(state, by, personId)) return { ok: false, issues: [{ level: 'error', msg: 'You can only change your own time, or your team\'s if you lead it.' }] };
+  return null;
 }
 
 export function addProject(state, { name, category }, actor) {
@@ -305,6 +341,8 @@ function normaliseEntry(raw) {
 export function saveEntry(state, raw, actor, { today, now = new Date() } = {}) {
   const e = normaliseEntry(raw);
   const existing = e.id ? state.entries.find((x) => x.id === e.id) : null;
+  const blocked = actorBlocked(state, actor, existing ? existing.person : e.person) || (existing && e.person !== existing.person ? actorBlocked(state, actor, e.person) : null);
+  if (blocked) return blocked;
   const issues = validateEntry(state, e, { today, exceptId: e.id });
   if (existing) {
     const per = state.periods.find((x) => x.person === existing.person && existing.date >= x.from && existing.date <= x.to);
@@ -326,6 +364,7 @@ export function saveEntry(state, raw, actor, { today, now = new Date() } = {}) {
 export function deleteEntry(state, id, actor, now = new Date()) {
   const e = state.entries.find((x) => x.id === id);
   if (!e) return { ok: false, issues: [{ level: 'error', msg: 'Unknown entry.' }] };
+  { const blocked = actorBlocked(state, actor, e.person); if (blocked) return blocked; }
   const per = state.periods.find((x) => x.person === e.person && e.date >= x.from && e.date <= x.to);
   if (per && per.status !== 'open') return { ok: false, issues: [{ level: 'error', msg: 'This period is submitted or locked.' }] };
   if (e.leaveId) return { ok: false, issues: [{ level: 'error', msg: 'Remove the leave record instead.' }] };
