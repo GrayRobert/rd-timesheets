@@ -108,6 +108,30 @@ export function claimPerson(state, id, email) {
   return { ok: true, person: p };
 }
 
+// Sign-in matched a person with no entries while other people (with no email) own the entries. List who the
+// signed-in user could mean instead. Nothing here changes state.
+export function claimCandidates(state, actorId) {
+  return state.people.filter((p) => p.id !== actorId && !p.email && state.entries.some((e) => e.person === p.id));
+}
+export function actorHasEntries(state, actorId) { return state.entries.some((e) => e.person === actorId); }
+
+// "Use <person> as me": move the signed-in email to the person who owns the entries. The target takes the role
+// the signed-in person had (so reviewer rights are not lost). The old person must have no entries; its email is
+// cleared (not deleted, because deletes do not sync) so one email maps to one person.
+export function reassignEmail(state, fromId, toId) {
+  const from = state.people.find((x) => x.id === fromId), to = state.people.find((x) => x.id === toId);
+  if (!from || !to || from.id === to.id || !from.email) return { ok: false, issues: [{ level: 'error', msg: 'That person cannot be switched to.' }] };
+  if (to.email) return { ok: false, issues: [{ level: 'error', msg: `${to.name} is already linked to ${to.email}.` }] };
+  if (actorHasEntries(state, from.id)) return { ok: false, issues: [{ level: 'error', msg: `${from.name} has entries of their own, so the email stays.` }] };
+  const email = from.email, now = new Date().toISOString();
+  const bf = clone(from), bt = clone(to);
+  delete from.email; from.updatedAt = now;
+  to.email = email; to.role = from.role; to.updatedAt = now;
+  audit(state, email, 'reassign-email', 'person', from.id, bf, clone(from));
+  audit(state, email, 'reassign-email', 'person', to.id, bt, clone(to));
+  return { ok: true, person: to };
+}
+
 export function addProject(state, { name, category }, actor) {
   name = (name || '').trim();
   if (!name) return { ok: false, issues: [{ level: 'error', msg: 'Project name is required.' }] };
