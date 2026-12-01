@@ -94,7 +94,7 @@ const RENDER = {
     });
     return { done: false, body: [h('p', {}, 'Pick the Sheet the owner shared with you. Only that Sheet is opened.'),
       h('button', { class: 'primary big', disabled: wz.busy, onClick: go }, 'Choose the shared Sheet'),
-      selfHostSection(ctx, { title: 'File picker not opening? Use your own API key and client ID' })] };
+      selfHostSection(ctx, { title: 'Picker not opening? Self-hosting guide' })] };
   },
 
   finish(ctx) {
