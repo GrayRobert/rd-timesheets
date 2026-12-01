@@ -1,10 +1,11 @@
 // Google sign-in with the token client. The access token lives in memory only and is never stored.
 const SCOPE = 'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email';
 const CID_KEY = 'rdts.googleClientId';
+const DEFAULT_CLIENT_ID = '704900007464-68g1q0c1nucagif0cob35vv74k3t6dev.apps.googleusercontent.com'; // public, not a secret
 let tokenClient = null; let token = null; let expiresAt = 0; let email = '';
 let clientInfo = '';
 
-export const getClientId = () => localStorage.getItem(CID_KEY) || (globalThis.RDTS_CONFIG && globalThis.RDTS_CONFIG.googleClientId) || '';
+export const getClientId = () => localStorage.getItem(CID_KEY) || DEFAULT_CLIENT_ID;
 export const setClientId = (v) => { localStorage.setItem(CID_KEY, v.trim()); tokenClient = null; };
 export const session = () => ({ signedIn: !!token && Date.now() < expiresAt, email, token: Date.now() < expiresAt ? token : null });
 export const isValidClientId = (v) => /^[0-9]+-[a-z0-9_]+\.apps\.googleusercontent\.com$/i.test((v || '').trim());
@@ -23,7 +24,7 @@ export async function signIn() {
   if (!isValidClientId(cid)) throw new Error('Add a Google OAuth client ID first.');
   await loadGsi();
   const t = await new Promise((resolve, reject) => {
-    tokenClient = google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPE, callback: (r) => (r.error ? reject(new Error(r.error_description || r.error)) : resolve(r)), error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'Sign-in was closed.' : (e.message || e.type || 'Sign-in failed.'))) });
+    tokenClient = google.accounts.oauth2.initTokenClient({ client_id: cid, scope: SCOPE, callback: (r) => (r.error ? reject(new Error(humanAuthError(r.error, r.error_description))) : resolve(r)), error_callback: (e) => reject(new Error(e.type === 'popup_closed' ? 'Sign-in was closed.' : (e.message || e.type || 'Sign-in failed.'))) });
     tokenClient.requestAccessToken({ prompt: token ? '' : 'select_account' });
   });
   token = t.access_token; expiresAt = Date.now() + (Number(t.expires_in) - 60) * 1000;
@@ -33,6 +34,14 @@ export async function signIn() {
   email = (u.email || '').toLowerCase();
   if (!u.email_verified && u.email_verified !== undefined) { token = null; email = ''; throw new Error('Your Google email is not verified.'); }
   return email;
+}
+
+export function humanAuthError(code, desc) {
+  const c = String(code || '');
+  if (c === 'access_denied') return 'Google refused access. Check that your Google email is added as a test user on the OAuth consent screen in Google Cloud Console (Audience / Test users), and that you tick the Sheets/Drive permission box when asked.';
+  if (c === 'invalid_client' || c === 'unauthorized_client') return 'Google does not recognise this client ID. Check the Client ID, and that https://grayrobert.github.io is listed under Authorized JavaScript origins.';
+  if (c === 'redirect_uri_mismatch' || c === 'origin_mismatch') return 'This site address is not an authorised JavaScript origin for the client ID. Add https://grayrobert.github.io in Google Cloud Console, then try again.';
+  return `Sign-in failed (${c}${desc ? `: ${desc}` : ''}).`;
 }
 
 export function signOut() {

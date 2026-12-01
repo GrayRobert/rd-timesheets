@@ -71,11 +71,19 @@ export function fromRemoteState(raw) { return migrate(raw); }
 
 // ---- Google Sheets REST calls. `token` is an in-memory access token. ----
 const API = 'https://sheets.googleapis.com/v4/spreadsheets';
+export function humanApiError(status, m = '') {
+  const t = m.toLowerCase();
+  if (status === 403 && (t.includes('has not been used') || t.includes('disabled') || t.includes('api'))) return 'The Google Sheets API is not switched on for this project. In Google Cloud Console go to APIs and services > Library, search for Google Sheets API and click Enable. Then try again.';
+  if (status === 403 || status === 401) return `Google blocked the request (${status}). If you just signed in, check the Sheets API is enabled and that your email is a test user on the consent screen. Detail: ${m || 'none'}`;
+  if (status === 404) return 'That Sheet was not found. It may have been deleted, or it was not created by this app.';
+  if (status === 429) return 'Google is rate limiting requests. Wait a minute and try again.';
+  return `Google said ${status}${m ? `: ${m}` : ''}`;
+}
 async function call(token, url, opts = {}) {
   const r = await fetch(url, { ...opts, headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } });
   if (!r.ok) {
     let m = ''; try { m = (await r.json()).error.message; } catch { /* ignore */ }
-    const err = new Error(`Google said ${r.status}${m ? `: ${m}` : ''}`); err.status = r.status; throw err;
+    const err = new Error(humanApiError(r.status, m)); err.status = r.status; throw err;
   }
   return r.json();
 }
