@@ -84,7 +84,7 @@ export function timesheetView(ctx) {
   const ack = h('input', { type: 'checkbox' });
   const msg = h('p', { class: 'issues err-text' });
   const box = h('div', { class: 'card' }, h('h3', {}, `Submit ${ym} for review`));
-  if (period.status !== 'open') box.append(h('p', {}, period.status === 'submitted' ? 'Submitted. Waiting for the reviewer.' : 'Locked. Changes need the reviewer to reopen the period.'));
+  if (period.status !== 'open') box.append(h('p', {}, period.status === 'submitted' ? 'Submitted. Waiting for your team leader or an admin.' : 'Locked. Changes need your team leader or an admin to reopen the period.'));
   else {
     if (checks.blockers.length) box.append(h('p', { class: 'strong' }, 'Fix these before submitting:'), h('ul', { class: 'issues' }, checks.blockers.map((b) => h('li', { class: 'err' }, b.msg))));
     if (checks.warnings.length) box.append(h('p', { class: 'strong' }, 'Confirm these days are right:'), h('ul', { class: 'issues' }, checks.warnings.map((b) => h('li', { class: 'warn' }, b.msg))),
