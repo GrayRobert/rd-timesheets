@@ -3,8 +3,8 @@ import { createState, addPerson, addProject, addItem, proposeQualification, addH
 
 export function demoState() {
   const s = createState();
-  const a = addPerson(s, { name: 'Alex (engineer)', role: 'engineer' }, 'demo').person;
-  const r = addPerson(s, { name: 'Sam (reviewer)', role: 'reviewer' }, 'demo').person;
+  const a = addPerson(s, { name: 'Alex (member)', role: 'member', team: 'Platform' }, 'demo').person;
+  const r = addPerson(s, { name: 'Sam (admin)', role: 'admin', team: 'Platform' }, 'demo').person;
   const core = addProject(s, { name: 'Platform - Core services', category: 'rd' }, 'demo').project;
   addProject(s, { name: 'Platform - Maintenance', category: 'nonrd' }, 'demo');
   addProject(s, { name: 'General - Email and checks', category: 'nonrd' }, 'demo');
