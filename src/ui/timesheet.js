@@ -10,7 +10,8 @@ const mondayOf = (d) => addDays(d, -((weekday(d) + 6) % 7));
 
 export function timesheetView(ctx) {
   const { state } = ctx;
-  const actor = ctx.actor();
+  const actor = ctx.subject();
+  const mine = ctx.actor() && actor && ctx.actor().id === actor.id;
   const root = h('div', {});
   if (!actor) return root;
   const today = ctx.today();
@@ -82,6 +83,7 @@ export function timesheetView(ctx) {
 
   // submit
   const ack = h('input', { type: 'checkbox' });
+  if (!mine) { root.append(h('section', { class: 'card' }, h('p', { class: 'muted' }, `${actor.name} submits their own period. Approve or return it on the Review tab.`))); return root; }
   const msg = h('p', { class: 'issues err-text' });
   const box = h('div', { class: 'card' }, h('h3', {}, `Submit ${ym} for review`));
   if (period.status !== 'open') box.append(h('p', {}, period.status === 'submitted' ? 'Submitted. Waiting for your team leader or an admin.' : 'Locked. Changes need your team leader or an admin to reopen the period.'));
