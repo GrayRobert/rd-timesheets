@@ -1,6 +1,8 @@
 // Sync model. Each record type becomes a tab. Rows carry readable columns plus a `json` column with the
 // full record and a `stamp` column (last-change time). Values are written RAW so nothing is parsed as a formula.
-// Merge is last-write-wins per row on stamp. Deleted rows do not propagate (documented limitation).
+// Merge is last-write-wins per row on stamp (newer stamp wins, ties keep local, rows only on one side are kept).
+// Deleted rows do not propagate and come back on the next sync (documented limitation).
+// Every sync reads the Sheet and merges BEFORE it writes, so it never writes over rows it has not seen.
 import { migrate } from './store.js';
 import { entryMinutes } from './validate.js';
 
@@ -37,15 +39,16 @@ export function stateToTables(state) {
 }
 
 export function tablesToRecords(tables) {
-  const out = {};
+  const out = {}; let bad = 0;
   for (const tab of TABS) {
     const rows = tables[tab] || [];
     const head = rows[0] || [];
     const ji = head.indexOf('json');
-    out[LISTS[tab]] = ji < 0 ? [] : rows.slice(1).map((r) => { try { return JSON.parse(r[ji]); } catch { return null; } }).filter(Boolean);
+    out[LISTS[tab]] = ji < 0 ? [] : rows.slice(1).filter((r) => r && r.some((c) => c !== '' && c != null)).map((r) => { try { const v = JSON.parse(r[ji]); if (!v || typeof v !== 'object') throw new Error('x'); return v; } catch { bad++; return null; } }).filter(Boolean);
   }
   const s = tables.Settings && tables.Settings[1] && tables.Settings[1][0];
-  if (s) { try { out.settings = JSON.parse(s); } catch { /* keep local */ } }
+  if (s) { try { out.settings = JSON.parse(s); } catch { bad++; } }
+  out.__bad = bad; // rows in the Sheet we could not read; sync must stop rather than write over them
   return out;
 }
 
@@ -65,6 +68,25 @@ export function mergeRecords(state, remote) {
   }
   state.audit.sort((a, b) => a.ts.localeCompare(b.ts));
   return res;
+}
+
+const stable = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((q) => [q, x[q]])) : x));
+export const stableSettings = (o) => stable(o || {});
+// Short hash of everything that syncs. Stored after each sync; a different hash now means unsynced changes.
+export function fingerprint(state) {
+  const str = stable([state.people, state.projects, state.items, state.entries, state.leave, state.holidays, state.periods, state.audit, state.settings]);
+  let h1 = 0x811c9dc5; for (let i = 0; i < str.length; i++) { h1 ^= str.charCodeAt(i); h1 = Math.imul(h1, 16777619) >>> 0; }
+  return `${str.length}:${h1.toString(36)}`;
+}
+export const isDirty = (state) => !!(state.sync && state.sync.sheetId) && state.sync.fp !== fingerprint(state);
+// Settings have no per-row stamp, so use a three-way rule against what was last synced.
+export function resolveSettings(local, remote, lastSynced) {
+  if (!remote) return { settings: local, took: false, conflict: false };
+  const l = stableSettings(local), r = stableSettings(remote);
+  if (l === r) return { settings: local, took: false, conflict: false };
+  if (!lastSynced || l === lastSynced) return { settings: { ...local, ...remote }, took: true, conflict: false }; // only the Sheet changed
+  if (r === lastSynced) return { settings: local, took: false, conflict: false }; // only this device changed
+  return { settings: local, took: false, conflict: true }; // both changed: keep this device's, tell the user
 }
 
 export function looksLikeTracker(tables) { return !!(tables.People && tables.People[0] && tables.People[0].includes('json') && tables.Entries); }

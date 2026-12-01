@@ -15,7 +15,7 @@ import { addPerson, claimPerson } from './store.js';
 import { wizardView, setWizardOpen } from './ui/wizard.js';
 import { googleNeeds } from './ui/selfhost.js';
 import { shouldOpenWizard, getCompletion } from './setupflow.js';
-import { startAutoSync, onStatus, status as syncStatus, reconnect } from './autosync.js';
+import { startAutoSync, onStatus, status as syncStatus, reconnect, syncQuiet, isDirty, repaint } from './autosync.js';
 import { demoState } from './demo.js';
 import { initSheetDrag } from './ui/sheetdrag.js';
 
@@ -30,12 +30,18 @@ if (!TABS.some(([k]) => k === ui.route)) ui.route = 'time';
 
 const app = document.getElementById('app');
 initSheetDrag();
-const syncEl = h('button', { class: 'syncind', hidden: true, onClick: () => { if (syncStatus.kind === 'expired') reconnect(ctx); else ctx.toast(syncStatus.text || 'Sync problem', syncStatus.kind === 'error'); } });
+const syncEl = h('button', { class: 'syncind', hidden: true, onClick: () => { const st = syncStatus.kind; if (st === 'expired') reconnect(ctx); else if (st === 'ok' && isDirty(state)) syncQuiet(ctx); else ctx.toast(syncStatus.text || 'Sync problem', st === 'error'); } });
+// Header sync state. Signed out is calm: nothing is lost, changes stay on this device until you sign in.
 function paintSync(st) {
   syncEl.hidden = st.kind === 'off';
-  syncEl.className = `syncind ${st.kind}`;
+  const dirty = isDirty(state);
+  const two = (a, b) => [h('span', { class: 'sl' }, a), h('span', { class: 'sub' }, b)];
+  syncEl.className = `syncind ${st.kind}${dirty ? ' dirty' : ''}`;
   syncEl.title = st.text || '';
-  syncEl.replaceChildren(...(st.kind === 'syncing' ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { class: 'sl' }, 'Syncing')] : st.kind === 'ok' ? [h('span', { class: 'sl' }, '✓ ' + st.text)] : st.kind === 'expired' ? [h('span', { class: 'sl' }, 'Sign in to sync')] : st.kind === 'error' ? [h('span', { class: 'sl' }, '⚠ Sync failed')] : []));
+  syncEl.replaceChildren(...(st.kind === 'syncing' ? [h('span', { class: 'spin', 'aria-hidden': 'true' }), h('span', { class: 'sl' }, 'Syncing')]
+    : st.kind === 'ok' ? (dirty ? two('● Unsynced changes', 'Tap to sync now') : [h('span', { class: 'sl' }, '✓ ' + st.text)])
+    : st.kind === 'expired' ? two('Signed out', dirty ? 'Changes kept on this device. Tap to sign in' : 'All changes synced. Tap to sign in')
+    : st.kind === 'error' ? two('⚠ Sync failed', dirty ? 'Changes kept on this device. Tap for details' : 'Tap for details') : []));
 }
 onStatus(paintSync);
 const toastEl = h('div', { class: 'toast', role: 'status', 'aria-live': 'polite' });
@@ -88,6 +94,7 @@ function onboarding() {
 }
 
 function render() {
+  queueMicrotask(repaint);
   if (!ctx.signedInAs) {
     if (ui.actor && !ctx.actor()) ui.actor = '';
     if (!ui.actor && state.people[0]) ctx.setActor(state.people[0].id);

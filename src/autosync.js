@@ -1,9 +1,12 @@
 // Quiet background sync. Never blocks the UI: it only updates a small indicator and toasts on trouble.
 import { session, signIn } from './auth.js';
 import { syncDue, loadPrefs, safeToRedraw } from './setupflow.js';
-import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, TABS } from './sheets.js';
+import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, resolveSettings, stableSettings, fingerprint, isDirty, TABS } from './sheets.js';
+import { exportJSON } from './store.js';
+export { isDirty };
 import { buildReport, reportTable } from './report.js';
 
+export const repaint = () => listeners.forEach((f) => f(status));
 export const status = { kind: 'off', text: '', lastAt: 0, running: false };
 const listeners = new Set();
 export const onStatus = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
@@ -20,16 +23,30 @@ export async function syncCore(ctx, { create = false } = {}) {
     state.sync = { sheetId: r.id, url: r.url, rev: 0, at: '' };
   }
   const sy = state.sync;
-  const meta = await readMeta(s.token, sy.sheetId);
-  let merged = { added: 0, updated: 0, conflicts: 0 };
-  if (meta.rev > sy.rev) merged = mergeRecords(state, tablesToRecords(await readTables(s.token, sy.sheetId)));
+  // Always read and merge before writing, so we never write over rows we have not seen. If the Sheet changes
+  // while we merge, merge again (up to 3 passes) before writing.
+  let meta; let merged = { added: 0, updated: 0, conflicts: 0 }; let settingsNote = '';
+  const before = exportJSON(state);
+  for (let pass = 0; pass < 3; pass++) {
+    meta = await readMeta(s.token, sy.sheetId);
+    const remote = meta.rev > 0 ? tablesToRecords(await readTables(s.token, sy.sheetId)) : { __bad: 0 };
+    if (remote.__bad) throw new Error(`${remote.__bad} row(s) in the Sheet could not be read, so sync stopped rather than write over them. Open the Sheet and fix them, or restore an earlier version (File > Version history).`);
+    const m = mergeRecords(state, remote);
+    merged = { added: merged.added + m.added, updated: merged.updated + m.updated, conflicts: merged.conflicts + m.conflicts };
+    const rs = resolveSettings(state.settings, remote.settings, sy.settingsFp);
+    state.settings = rs.settings;
+    if (rs.took) settingsNote = 'Settings were updated from the Sheet. ';
+    if (rs.conflict) settingsNote = 'Settings were changed on this device and in the Sheet. This device\'s version was kept. ';
+    if ((await readMeta(s.token, sy.sheetId)).rev === meta.rev) break;
+  }
+  if (merged.updated > 0) { try { localStorage.setItem('rdts.preMerge', before); } catch { /* ignore */ } }
   const rev = Math.max(meta.rev, sy.rev) + 1;
   const at = new Date().toISOString();
   await writeTables(s.token, sy.sheetId, stateToTables(state), { Report: reportTable(buildReport(state, String(new Date().getFullYear()))) }, { rev, at, by: s.email });
-  sy.rev = rev; sy.at = at;
+  sy.rev = rev; sy.at = at; sy.settingsFp = stableSettings(state.settings); sy.fp = fingerprint(state);
   ctx.save();
   const changed = merged.added + merged.updated > 0;
-  return { rev, merged, changed, text: `${changed ? `Merged changes from the Sheet (${merged.added} new, ${merged.updated} newer row(s) taken). ` : ''}Sheet updated (revision ${rev}).` };
+  return { rev, merged, changed, text: `${settingsNote}${changed ? `Merged changes from the Sheet (${merged.added} new, ${merged.updated} row(s) where the Sheet's version was newer than this device's). ` : ''}Sheet updated (revision ${rev}).` };
 }
 
 export async function syncQuiet(ctx, opts = {}) {
@@ -51,7 +68,7 @@ export async function syncQuiet(ctx, opts = {}) {
 export function startAutoSync(ctx) {
   const tick = () => {
     const prefs = loadPrefs(); const s = session(); const hasSheet = !!(ctx.state.sync && ctx.state.sync.sheetId);
-    if (prefs.autoSync && hasSheet && !s.signedIn && status.kind !== 'error') { if (status.kind !== 'expired' && !status.running) set('expired', 'Sign in to keep syncing'); return; }
+    if (hasSheet && !s.signedIn && status.kind !== 'error') { if (status.kind !== 'expired' && !status.running) set('expired', 'Signed out. Changes are kept on this device.'); return; }
     if (syncDue({ prefs, hasSheet, signedIn: s.signedIn, running: status.running, lastAt: status.lastAt, now: Date.now() })) syncQuiet(ctx);
   };
   setInterval(tick, 20000);
