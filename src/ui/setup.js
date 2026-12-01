@@ -17,22 +17,24 @@ export function setupView(ctx) {
   // People
   const name = h('input', { type: 'text', placeholder: 'Name', required: true });
   const role = h('select', {}, h('option', { value: 'member' }, 'Member'), h('option', { value: 'leader' }, 'Team leader'), h('option', { value: 'admin' }, 'Admin'));
-  const team = h('input', { type: 'text', placeholder: 'Team (optional)', list: 'teams' });
-  const teamList = h('datalist', { id: 'teams' }, [...new Set(state.people.map((p) => p.team).filter(Boolean))].map((t) => h('option', { value: t })));
   const email = h('input', { type: 'email', placeholder: 'Google email (optional)' });
   const by = ctx.signedInAs ? ctx.realActor() : undefined; // when signed in, only admins may edit people
   const canEdit = by === undefined || (by && by.role === 'admin');
   const LABEL = { member: 'Member', leader: 'Team leader', admin: 'Admin' };
-  const personRow = (p) => h('li', {}, `${p.name} `, chip(LABEL[p.role]), p.team ? chip(p.team, 'info') : null, p.email ? chip(p.email, 'info') : null,
-    (canEdit || (by && by.id === p.id)) ? h('button', { class: 'small', onClick: () => { const v = prompt(`New name for ${p.name}`, p.name); if (v === null) return; const r = renamePerson(state, p.id, v, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Rename') : null,
-    canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Google email for ${p.name} (blank to clear)`, p.email || ''); if (v === null) return; const r = updatePerson(state, p.id, { email: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Email') : null,
-    canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Team for ${p.name} (blank for none)`, p.team || ''); if (v === null) return; const r = updatePerson(state, p.id, { team: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Team') : null,
-    canEdit ? h('select', { class: 'small', 'aria-label': `Role for ${p.name}`, onChange: (ev) => { const r = updatePerson(state, p.id, { role: ev.target.value }, by, actorId); if (r.ok) ctx.commit(); else { ctx.toast(r.issues[0].msg, true); ctx.rerender(); } } }, ROLES.map((r) => h('option', { value: r, selected: r === p.role }, LABEL[r]))) : null);
+  const personRow = (p) => {
+    const own = by && by.id === p.id;
+    const edit = (canEdit || own) ? h('details', { class: 'pedit' }, h('summary', {}, 'Edit'),
+      h('div', { class: 'row actions' },
+        h('button', { class: 'small', onClick: () => { const v = prompt(`New name for ${p.name}`, p.name); if (v === null) return; const r = renamePerson(state, p.id, v, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, 'Rename'),
+        canEdit ? h('button', { class: 'small', onClick: () => { const v = prompt(`Google email for ${p.name} (blank to clear)`, p.email || ''); if (v === null) return; const r = updatePerson(state, p.id, { email: v }, by, actorId); if (r.ok) ctx.commit(); else ctx.toast(r.issues[0].msg, true); } }, p.email ? 'Change email' : 'Add email') : null,
+        canEdit ? h('select', { class: 'small', 'aria-label': `Role for ${p.name}`, onChange: (ev) => { const r = updatePerson(state, p.id, { role: ev.target.value }, by, actorId); if (r.ok) ctx.commit(); else { ctx.toast(r.issues[0].msg, true); ctx.rerender(); } } }, ROLES.map((r) => h('option', { value: r, selected: r === p.role }, LABEL[r]))) : null)) : null;
+    return h('li', { class: 'prow' }, h('div', { class: 'pname' }, h('strong', {}, p.name), chip(LABEL[p.role]), p.team ? chip(p.team, 'info') : null), p.email ? h('div', { class: 'muted pmail' }, p.email) : null, edit);
+  };
   const shown = by === undefined ? state.people : visiblePeople(state, by);
   root.append(h('section', { class: 'card' }, h('h3', {}, 'People'),
     h('p', { class: 'muted' }, 'Members see only their own entries. A team leader also sees everyone on their team. An admin (owner) sees everyone. You are always yourself when signed in, matched by your Google email. Only an admin can change roles and teams.'),
-    h('ul', { class: 'plain' }, shown.map(personRow)), teamList,
-    !canEdit ? null : simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value, email: email.value, team: team.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, role, team, email)));
+    h('ul', { class: 'plain' }, shown.map(personRow)),
+    !canEdit ? null : simpleForm(() => { const r = addPerson(state, { name: name.value, role: role.value, email: email.value }, actorId); if (r.ok) { if (!ctx.ui.actor) ctx.setActor(r.person.id); ctx.commit(); } return r; }, name, email, role)));
 
   root.append(teamsSection(ctx));
 
