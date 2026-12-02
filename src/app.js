@@ -16,6 +16,7 @@ import { wizardView, setWizardOpen, wizardOpen } from './ui/wizard.js';
 import { googleNeeds } from './ui/selfhost.js';
 import { shouldOpenWizard, getCompletion } from './setupflow.js';
 import { startAutoSync, onStatus, status as syncStatus, reconnect, syncQuiet, isDirty, repaint } from './autosync.js';
+import { knownSheet } from './sheets.js';
 import { demoState } from './demo.js';
 import { initSheetDrag } from './ui/sheetdrag.js';
 
@@ -46,8 +47,10 @@ function paintSync(st) {
 // Gentle reconnect prompt: once per expiry, only with a linked Sheet, never over the wizard, a form or another sheet.
 function maybeAskReconnect() {
   if (syncStatus.kind !== 'expired') { ui.askedReconnect = false; return; }
-  if (ui.askedReconnect || ui.reconnect || !(state.sync && state.sync.sheetId)) return;
-  if (wizardOpen() || ui.draft || ui.editing || ui.more || ui.quick || ui.manual) return;
+  if (ui.askedReconnect || ui.reconnect || !((state.sync && state.sync.sheetId) || knownSheet())) return;
+  // The Timer's idle quick-start form always exists (ui.quick); it only counts as busy once it has content.
+  const quickBusy = ui.quick && (ui.quick.desc || ui.quick.projectId || ui.quick.itemKey);
+  if (wizardOpen() || ui.draft || ui.editing || ui.more || quickBusy || ui.manual) return;
   ui.askedReconnect = true; ui.reconnect = true; render();
 }
 onStatus((st) => { paintSync(st); maybeAskReconnect(); });
