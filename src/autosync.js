@@ -1,6 +1,6 @@
 // Quiet background sync. Never blocks the UI: it only updates a small indicator and toasts on trouble.
-import { session, signIn } from './auth.js';
-import { syncDue, loadPrefs, safeToRedraw } from './setupflow.js';
+import { session, signIn, lastEmail, silentSuppressed } from './auth.js';
+import { syncDue, silentTryDue, loadPrefs, safeToRedraw } from './setupflow.js';
 import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, resolveSettings, stableSettings, fingerprint, isDirty, rememberSheet, knownSheet, TABS } from './sheets.js';
 import { exportJSON } from './store.js';
 export { isDirty };
@@ -77,24 +77,51 @@ async function relink(ctx) {
   return true;
 }
 
+const ensureExpired = () => { if (status.kind !== 'error') set('expired', 'Signed out. Changes are kept on this device.'); };
+
+async function afterSignIn(ctx, email) {
+  ctx.onSignedIn(email);
+  if (!(await relink(ctx)) && ctx.state.sync && ctx.state.sync.sheetId) await syncQuiet(ctx);
+}
+
+// Silent re-sign-in on load and on return to the foreground: Google hands back a fresh token with no UI when the
+// browser still has the Google session and the app's consent, so most expiries never need the reconnect prompt.
+// One attempt per load/foreground with a cooldown (silentTryDue), only with a known email (prompt stays ''), and
+// never after an explicit Sign out. Any failure (popup blocked, interaction needed, offline) just shows the
+// existing expired status and prompt.
+let lastSilentTry = 0; let silentRunning = false;
+export async function silentReconnect(ctx) {
+  if (silentRunning) return 'running';
+  const s = session(); const hasSheet = !!(ctx.state.sync && ctx.state.sync.sheetId);
+  const due = silentTryDue({ signedIn: s.signedIn, hasSheet, rememberedSheet: !!knownSheet(), running: status.running, suppressed: silentSuppressed() || !lastEmail(), lastTry: lastSilentTry, now: Date.now() });
+  if (!due) return 'skipped';
+  lastSilentTry = Date.now(); silentRunning = true;
+  try {
+    const r = await Promise.race([signIn().then(() => 'ok').catch(() => 'failed'), new Promise((res) => setTimeout(() => res('failed'), 20000))]);
+    if (r === 'ok') await afterSignIn(ctx, session().email);
+    return r;
+  } finally { silentRunning = false; }
+}
+
 // Called once from the app: ticks every 20s and syncs when due.
 export function startAutoSync(ctx) {
   const tick = () => {
     const prefs = loadPrefs(); const s = session(); const hasSheet = !!(ctx.state.sync && ctx.state.sync.sheetId);
     // Signed in but the link is gone from the state and a Sheet is remembered: quietly re-link and sync.
     if (!hasSheet && s.signedIn && knownSheet() && !status.running) { relink(ctx); return; }
-    // Expired or missing sign-in still warns and prompts when a Sheet is linked OR remembered on this device.
+    // Expired or missing sign-in: try a silent re-sign-in first; if it cannot happen or fails, warn and prompt.
     const linked = hasSheet || !!knownSheet();
-    if (linked && !s.signedIn && status.kind !== 'error') { if (status.kind !== 'expired' && !status.running) set('expired', 'Signed out. Changes are kept on this device.'); return; }
+    if (linked && !s.signedIn && status.kind !== 'error') {
+      if (status.kind !== 'expired' && !status.running) silentReconnect(ctx).then((r) => { if (r !== 'ok' && r !== 'running') ensureExpired(); });
+      return;
+    }
     if (syncDue({ prefs, hasSheet, signedIn: s.signedIn, running: status.running, lastAt: status.lastAt, now: Date.now() })) syncQuiet(ctx);
   };
   setInterval(tick, 20000);
   setTimeout(tick, 1500);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) silentReconnect(ctx).then((r) => { if (r === 'failed') ensureExpired(); }); });
 }
 
 export async function reconnect(ctx) {
-  try {
-    const email = await signIn(); ctx.onSignedIn(email);
-    if (!(await relink(ctx)) && ctx.state.sync && ctx.state.sync.sheetId) await syncQuiet(ctx);
-  } catch (e) { ctx.toast(e.message, true); }
+  try { await afterSignIn(ctx, await signIn()); } catch (e) { ctx.toast(e.message, true); }
 }
