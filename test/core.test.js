@@ -317,7 +317,7 @@ test('google errors are human readable', () => {
 });
 
 
-import { activeSteps, shouldOpenWizard, syncDue, loadPrefs, savePrefs, safeToRedraw, DEFAULT_PREFS } from '../src/setupflow.js';
+import { activeSteps, shouldOpenWizard, syncDue, silentTryDue, loadPrefs, savePrefs, safeToRedraw, DEFAULT_PREFS } from '../src/setupflow.js';
 import { looksLikeTracker } from '../src/sheets.js';
 
 const memStore = () => { const m = {}; return { getItem: (k) => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = v; } }; };
@@ -346,6 +346,18 @@ test('auto-sync prefs default to on every 5 minutes and round trip', () => {
   assert.deepEqual(loadPrefs(st), { autoSync: false, syncMinutes: 15 });
   savePrefs({ autoSync: true, syncMinutes: 7 }, st);
   assert.equal(loadPrefs(st).syncMinutes, 5);
+});
+
+test('silent re-sign-in gate: needs a sheet, no session, not suppressed, cooldown respected', () => {
+  const base = { signedIn: false, hasSheet: true, rememberedSheet: false, running: false, suppressed: false, lastTry: 0, now: 1000000 };
+  assert.equal(silentTryDue(base), true); // first attempt after load
+  assert.equal(silentTryDue({ ...base, signedIn: true }), false);
+  assert.equal(silentTryDue({ ...base, hasSheet: false, rememberedSheet: false }), false);
+  assert.equal(silentTryDue({ ...base, hasSheet: false, rememberedSheet: true }), true); // remembered sheet counts
+  assert.equal(silentTryDue({ ...base, running: true }), false);
+  assert.equal(silentTryDue({ ...base, suppressed: true }), false); // explicit sign out
+  assert.equal(silentTryDue({ ...base, lastTry: base.now - 60000 }), false); // inside the 5 minute cooldown
+  assert.equal(silentTryDue({ ...base, lastTry: base.now - 5 * 60000 }), true); // cooldown over
 });
 
 test('auto-sync timing and safe redraw', () => {
