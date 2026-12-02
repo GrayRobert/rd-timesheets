@@ -1,7 +1,7 @@
 // Quiet background sync. Never blocks the UI: it only updates a small indicator and toasts on trouble.
 import { session, signIn } from './auth.js';
 import { syncDue, loadPrefs, safeToRedraw } from './setupflow.js';
-import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, resolveSettings, stableSettings, fingerprint, isDirty, rememberSheet, TABS } from './sheets.js';
+import { createSheet, readMeta, readTables, writeTables, stateToTables, tablesToRecords, mergeRecords, resolveSettings, stableSettings, fingerprint, isDirty, rememberSheet, knownSheet, TABS } from './sheets.js';
 import { exportJSON } from './store.js';
 export { isDirty };
 import { buildReport, reportTable } from './report.js';
@@ -65,11 +65,27 @@ export async function syncQuiet(ctx, opts = {}) {
   }
 }
 
+// Restore a remembered Sheet link (lost when Erase all, demo data or an import wiped the state) and sync quietly.
+// Never restores a Sheet the user deliberately unlinked: knownSheet() hides it until they re-link by hand.
+async function relink(ctx) {
+  const k = knownSheet();
+  if (!k || (ctx.state.sync && ctx.state.sync.sheetId)) return false;
+  ctx.state.sync = { sheetId: k.sheetId, url: k.url || '', name: k.name || 'Tracker Sheet', rev: 0, at: '' };
+  rememberSheet(ctx.state.sync);
+  ctx.save();
+  await syncQuiet(ctx);
+  return true;
+}
+
 // Called once from the app: ticks every 20s and syncs when due.
 export function startAutoSync(ctx) {
   const tick = () => {
     const prefs = loadPrefs(); const s = session(); const hasSheet = !!(ctx.state.sync && ctx.state.sync.sheetId);
-    if (hasSheet && !s.signedIn && status.kind !== 'error') { if (status.kind !== 'expired' && !status.running) set('expired', 'Signed out. Changes are kept on this device.'); return; }
+    // Signed in but the link is gone from the state and a Sheet is remembered: quietly re-link and sync.
+    if (!hasSheet && s.signedIn && knownSheet() && !status.running) { relink(ctx); return; }
+    // Expired or missing sign-in still warns and prompts when a Sheet is linked OR remembered on this device.
+    const linked = hasSheet || !!knownSheet();
+    if (linked && !s.signedIn && status.kind !== 'error') { if (status.kind !== 'expired' && !status.running) set('expired', 'Signed out. Changes are kept on this device.'); return; }
     if (syncDue({ prefs, hasSheet, signedIn: s.signedIn, running: status.running, lastAt: status.lastAt, now: Date.now() })) syncQuiet(ctx);
   };
   setInterval(tick, 20000);
@@ -77,5 +93,8 @@ export function startAutoSync(ctx) {
 }
 
 export async function reconnect(ctx) {
-  try { const email = await signIn(); ctx.onSignedIn(email); await syncQuiet(ctx); } catch (e) { ctx.toast(e.message, true); }
+  try {
+    const email = await signIn(); ctx.onSignedIn(email);
+    if (!(await relink(ctx)) && ctx.state.sync && ctx.state.sync.sheetId) await syncQuiet(ctx);
+  } catch (e) { ctx.toast(e.message, true); }
 }
