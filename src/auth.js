@@ -9,7 +9,10 @@ let tokenClient = null; let token = null; let expiresAt = 0; let email = '';
   try { const s = JSON.parse(sessionStorage.getItem(SESS_KEY) || 'null'); if (s && s.token && s.expiresAt > Date.now()) { token = s.token; expiresAt = s.expiresAt; email = s.email || ''; } else sessionStorage.removeItem(SESS_KEY); } catch { /* ignore */ }
 })();
 const persist = () => { try { sessionStorage.setItem(SESS_KEY, JSON.stringify({ token, expiresAt, email })); if (email) localStorage.setItem(LAST_EMAIL, email); } catch { /* ignore */ } };
-const lastEmail = () => { try { return localStorage.getItem(LAST_EMAIL) || ''; } catch { return ''; } };
+export const lastEmail = () => { try { return localStorage.getItem(LAST_EMAIL) || ''; } catch { return ''; } };
+// An explicit Sign out stops silent re-sign-in attempts until the next interactive sign-in succeeds.
+const NOSILENT_KEY = 'rdts.noSilentSignIn';
+export const silentSuppressed = () => { try { return !!localStorage.getItem(NOSILENT_KEY); } catch { return false; } };
 let clientInfo = '';
 
 export const getClientId = () => localStorage.getItem(CID_KEY) || DEFAULT_CLIENT_ID;
@@ -43,6 +46,7 @@ export async function signIn() {
   email = (u.email || '').toLowerCase();
   if (!u.email_verified && u.email_verified !== undefined) { token = null; email = ''; throw new Error('Your Google email is not verified.'); }
   persist();
+  try { localStorage.removeItem(NOSILENT_KEY); } catch { /* ignore */ }
   return email;
 }
 
@@ -57,6 +61,6 @@ export function humanAuthError(code, desc) {
 export function signOut() {
   if (token && globalThis.google) { try { google.accounts.oauth2.revoke(token, () => {}); } catch { /* ignore */ } }
   token = null; email = ''; expiresAt = 0;
-  try { sessionStorage.removeItem(SESS_KEY); } catch { /* ignore */ }
+  try { sessionStorage.removeItem(SESS_KEY); localStorage.setItem(NOSILENT_KEY, '1'); } catch { /* ignore */ }
 }
 void clientInfo;
