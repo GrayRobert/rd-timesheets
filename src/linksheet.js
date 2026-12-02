@@ -1,7 +1,7 @@
 // Link a Sheet to this device (an existing one the user created or was given), or unlink it. The link is app state:
 // signing out or an expired token never touches it. Only Unlink, Erase all, Load demo data or an import clears it.
 import { session } from './auth.js';
-import { readTables, tablesToRecords, looksLikeTracker, rememberSheet } from './sheets.js';
+import { readTables, tablesToRecords, looksLikeTracker, rememberSheet, dismissSheet } from './sheets.js';
 import { syncCore } from './autosync.js';
 
 export async function linkSheet(ctx, { id, url = '', name = '' }) {
@@ -19,7 +19,7 @@ export async function linkSheet(ctx, { id, url = '', name = '' }) {
   return `Linked. ${r.text}${teamNote(ctx)}`;
 }
 
-export function unlinkSheet(ctx) { rememberSheet(ctx.state.sync); ctx.state.sync = null; ctx.save(); }
+export function unlinkSheet(ctx) { const id = ctx.state.sync && ctx.state.sync.sheetId; rememberSheet(ctx.state.sync); dismissSheet(id); ctx.state.sync = null; ctx.save(); }
 
 // After a manual sync, say plainly if the signed-in email is not on the team list (the Timer would show a claim screen).
 export function teamNote(ctx) { return ctx.signedInAs && !ctx.actor() ? ` Note: ${ctx.signedInAs} is not on the team list yet. Open the Timer tab to claim a person, or ask a reviewer to add your email.` : ''; }
