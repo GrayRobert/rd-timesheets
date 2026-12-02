@@ -2,7 +2,7 @@ import { h, field } from './dom.js';
 import { signIn, signOut, session } from '../auth.js';
 import { pickSheet } from '../picker.js';
 import { linkSheet, unlinkSheet, teamNote } from '../linksheet.js';
-import { lastSheet, parseSheetId } from '../sheets.js';
+import { lastSheet, parseSheetId, knownSheet } from '../sheets.js';
 import { syncCore } from '../autosync.js';
 import { setWizardOpen } from './wizard.js';
 import { selfHostSection } from './selfhost.js';
@@ -22,6 +22,7 @@ export function googleCard(ctx) {
     h('p', { class: 'muted' }, 'Optional. Without it the app works on this device only. Signing in ties your role to your Google email and lets you send the data and the yearly report to a Google Sheet. The sign-in token stays in this browser tab only and lasts about an hour. The app can only touch Sheets it created (drive.file).')];
   if (!s.signedIn) {
     if (sy && sy.sheetId) kids.push(h('p', { class: 'muted' }, 'Linked Sheet: ', h('a', { href: sy.url, target: '_blank', rel: 'noopener' }, sy.name || 'Open the Sheet'), '. Signing out or an expired sign-in never unlinks it. Changes stay on this device until you sign in.'));
+    else { const k = knownSheet(); if (k) kids.push(h('p', { class: 'muted' }, 'This device synced with ', k.url ? h('a', { href: k.url, target: '_blank', rel: 'noopener' }, k.name || 'your Sheet') : (k.name || 'a Sheet'), ' before. Sign in and it re-links and syncs by itself.')); }
     kids.push(h('div', { class: 'row actions' }, h('button', { class: 'primary', onClick: () => busy(async () => { const email = await signIn(); ctx.onSignedIn(email); return `Signed in as ${email}.`; }) }, 'Sign in with Google')),
       selfHostSection(ctx));
   } else {
