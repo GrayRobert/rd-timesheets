@@ -91,10 +91,22 @@ export function resolveSettings(local, remote, lastSynced) {
 }
 
 const LAST_KEY = 'rdts.lastSheet';
+const UNLINK_KEY = 'rdts.sheetUnlinked';
 // The Sheet link lives in app state. This extra record remembers the last linked Sheet on this device, so it can be
-// re-linked in one tap after Erase all, Load demo data or an import wipes the state.
-export const rememberSheet = (sy) => { try { if (sy && sy.sheetId) localStorage.setItem(LAST_KEY, JSON.stringify({ sheetId: sy.sheetId, url: sy.url || '', name: sy.name || '' })); } catch { /* ignore */ } };
-export const lastSheet = () => { try { const v = JSON.parse(localStorage.getItem(LAST_KEY) || 'null'); return v && v.sheetId ? v : null; } catch { return null; } };
+// re-linked after Erase all, Load demo data or an import wipes the state, and so the app can still warn and prompt
+// when the sign-in expires while the state link is missing.
+export const rememberSheet = (sy, storage = globalThis.localStorage) => { try { if (sy && sy.sheetId) { storage.setItem(LAST_KEY, JSON.stringify({ sheetId: sy.sheetId, url: sy.url || '', name: sy.name || '' })); storage.removeItem(UNLINK_KEY); } } catch { /* ignore */ } };
+export const lastSheet = (storage = globalThis.localStorage) => { try { const v = JSON.parse(storage.getItem(LAST_KEY) || 'null'); return v && v.sheetId ? v : null; } catch { return null; } };
+// Unlink is deliberate: the Sheet stays remembered for a manual re-link offer, but the app does not nag or auto-relink it.
+export const dismissSheet = (sheetId, storage = globalThis.localStorage) => { try { if (sheetId) storage.setItem(UNLINK_KEY, sheetId); } catch { /* ignore */ } };
+// The Sheet this device should be syncing with: remembered and not deliberately unlinked.
+export const knownSheet = (storage = globalThis.localStorage) => {
+  const l = lastSheet(storage);
+  if (!l) return null;
+  let d = '';
+  try { d = storage.getItem(UNLINK_KEY) || ''; } catch { /* ignore */ }
+  return d === l.sheetId ? null : l;
+};
 export const parseSheetId = (v) => { const t = (v || '').trim(); const m = t.match(/\/d\/([a-zA-Z0-9_-]{20,})/) || t.match(/^([a-zA-Z0-9_-]{30,})$/); return m ? m[1] : ''; };
 
 export function looksLikeTracker(tables) { return !!(tables.People && tables.People[0] && tables.People[0].includes('json') && tables.Entries); }
