@@ -44,3 +44,10 @@ export function safeToRedraw(ui, activeTag = '') {
   if (['INPUT', 'TEXTAREA', 'SELECT'].includes(String(activeTag).toUpperCase())) return false;
   return !(ui.editing || ui.manual || ui.more || ui.draft || ui.quick);
 }
+
+// A silent re-sign-in attempt is due when the session is gone, a Sheet is linked or remembered, no sync is
+// running, the user has not explicitly signed out, and the cooldown since the last attempt has passed.
+export function silentTryDue({ signedIn, hasSheet, rememberedSheet, running, suppressed, lastTry, now, cooldownMs = 5 * 60000 }) {
+  if (signedIn || running || suppressed || (!hasSheet && !rememberedSheet)) return false;
+  return !lastTry || now - lastTry >= cooldownMs;
+}
