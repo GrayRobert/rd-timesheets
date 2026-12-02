@@ -411,6 +411,19 @@ test('sync: settings three-way rule', () => {
   const c = SH.resolveSettings({ a: 3 }, { a: 2 }, last); assert.equal(c.conflict, true); assert.equal(c.settings.a, 3);
 });
 
+test('sheet memory: a wiped state still knows its Sheet, unlink dismisses, re-link clears the dismissal', () => {
+  const mem = new Map();
+  const st = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+  assert.equal(SH.knownSheet(st), null);
+  SH.rememberSheet({ sheetId: 'abc', url: 'https://u', name: 'Team Sheet' }, st);
+  assert.deepEqual(SH.knownSheet(st), { sheetId: 'abc', url: 'https://u', name: 'Team Sheet' });
+  SH.dismissSheet('abc', st);
+  assert.equal(SH.knownSheet(st), null);
+  assert.equal(SH.lastSheet(st).sheetId, 'abc'); // still offered for a manual re-link
+  SH.rememberSheet({ sheetId: 'abc', url: 'https://u', name: 'Team Sheet' }, st);
+  assert.equal(SH.knownSheet(st).sheetId, 'abc');
+});
+
 test('sheet link helpers parse links and remember the last Sheet', () => {
   assert.equal(SH.parseSheetId('https://docs.google.com/spreadsheets/d/1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0/edit?gid=0'), '1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0');
   assert.equal(SH.parseSheetId('1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0'), '1mDvTJEOdMnDS3g2sCBLgfg7eBeB3BW4NGMPfsSGEHR0');
