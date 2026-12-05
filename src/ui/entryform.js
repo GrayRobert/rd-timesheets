@@ -4,7 +4,7 @@ import { saveEntry } from '../store.js';
 import { STATUS_LABEL, CATEGORIES } from '../rules.js';
 
 // A live-validated entry form. Rules run on every input; Save is disabled while there are blockers.
-export function entryForm(ctx, draft, { onSaved, onCancel, title } = {}) {
+export function entryForm(ctx, draft, { onSaved, onCancel, title, onDelete } = {}) {
   const { state } = ctx;
   const d = { override: '', parkPending: false, ...draft };
 
@@ -72,7 +72,8 @@ export function entryForm(ctx, draft, { onSaved, onCancel, title } = {}) {
   hint,
   overrideField, parkField,
   issuesEl,
-  h('div', { class: 'row actions' }, saveBtn, onCancel ? h('button', { type: 'button', onClick: onCancel }, 'Cancel') : null));
+  h('div', { class: 'row actions' }, saveBtn, onCancel ? h('button', { type: 'button', onClick: onCancel }, 'Cancel') : null,
+    d.id && onDelete ? h('button', { type: 'button', class: 'danger', onClick: onDelete }, 'Delete') : null));
 
   for (const c of [date, start, end, project, item, desc, override, park]) { c.addEventListener('input', refresh); c.addEventListener('change', refresh); }
   refresh();
