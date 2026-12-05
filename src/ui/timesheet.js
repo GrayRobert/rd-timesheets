@@ -1,7 +1,8 @@
 import { h, chip } from './dom.js';
 import { dayTotals, leaveOn, holidayOn, periodChecks, trackingStart } from '../validate.js';
 import { CATEGORIES, WORKED } from '../rules.js';
-import { submitPeriod, getPeriod } from '../store.js';
+import { submitPeriod, getPeriod, deleteEntry } from '../store.js';
+import { entryForm } from './entryform.js';
 import { eachDay, monthRange, shiftMonth, addDays, fmtHours, WEEKDAY_NAMES, weekday, isWeekend, monthOf } from '../dates.js';
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -48,7 +49,8 @@ export function timesheetView(ctx) {
     expected ? h('div', { class: 'bar' }, h('i', { style: `width:${pct}%` })) : null,
     h('span', { class: `chip ${period.status === 'locked' ? 'info' : period.status === 'submitted' ? 'warn' : ''}` }, `${ym} ${period.status}`)));
 
-  // days, with time grouped by project
+  // days, with every entry tappable to edit
+  const grid = h('div', { class: 'wgrid' });
   for (const { day, t, leave, hol, working, worked } of week) {
     const flags = [];
     if (leave) flags.push(chip('leave', 'info'));
@@ -57,18 +59,24 @@ export function timesheetView(ctx) {
     if (working && day < today && startDay && day >= startDay && !t.entries.length) flags.push(chip('no time logged', 'bad'));
     if (t.total > state.settings.maxDayHours * 60) flags.push(chip('over', 'bad'));
     if (working && t.entries.length && t.total < dayMin && day < today) flags.push(chip('under', 'warn'));
-    const byProject = new Map();
-    for (const e of t.entries) {
-      const d = ctx.derive(e);
-      const name = d.project ? d.project.name : (d.tag || 'Other');
-      byProject.set(name, (byProject.get(name) || 0) + ctx.minutes(e));
-    }
     const muted = !t.entries.length && !flags.length;
-    root.append(h('section', { class: `wday${day === today ? ' today' : ''}${isWeekend(day) ? ' weekend' : ''}${muted ? ' quiet' : ''}` },
+    const per = state.periods.find((p) => p.person === actor.id && day >= p.from && day <= p.to);
+    const locked = per && per.status !== 'open';
+    const rows = t.entries.slice().sort((a, b) => (a.start || '').localeCompare(b.start || ''));
+    grid.append(h('section', { class: `wday${day === today ? ' today' : ''}${isWeekend(day) ? ' weekend' : ''}${muted ? ' quiet' : ''}` },
       h('button', { class: 'wdhead', onClick: () => { ctx.ui.date = day; ctx.ui.draft = null; ctx.ui.manual = true; ctx.go('time'); } },
         h('div', { class: 'wdname' }, h('strong', {}, `${WEEKDAY_NAMES[weekday(day)]} ${+day.slice(8)}`), day === today ? h('span', { class: 'chip' }, 'today') : null, flags),
         h('div', { class: 'wdtot' }, t.total ? h('strong', {}, fmtHours(t.total)) : h('span', { class: 'muted' }, '-'), h('span', { class: 'plus', 'aria-hidden': 'true' }, '+'))),
-      byProject.size ? h('ul', { class: 'wproj' }, [...byProject].map(([n, m]) => h('li', {}, h('span', { class: 'dotp' }), h('span', { class: 'pn' }, n), h('span', { class: 'pm' }, fmtHours(m))))) : null));
+      rows.length ? h('ul', { class: 'wproj' }, rows.map((e) => { const d = ctx.derive(e); const can = !locked && !e.leaveId; return h('li', {}, h('button', { class: 'wentry', disabled: !can, title: can ? 'Edit entry' : 'Locked', onClick: () => { ctx.ui.editing = e.id; ctx.rerender(); } }, h('span', { class: 'dotp' }), h('span', { class: 'pn' }, h('strong', {}, e.description || (d.project ? d.project.name : 'Entry')), h('small', {}, `${d.project ? d.project.name : '?'}${e.start && e.end ? ` · ${e.start}-${e.end}` : ''}`)), h('span', { class: 'pm' }, fmtHours(ctx.minutes(e))))); })) : null));
+  }
+  root.append(grid);
+
+  // edit sheet, same form as the Timer tab
+  const editing = ctx.ui.editing && state.entries.find((e) => e.id === ctx.ui.editing);
+  if (editing) {
+    const close = () => { ctx.ui.editing = null; ctx.commit(); };
+    const form = entryForm(ctx, { ...editing }, { onSaved: close, onCancel: close, onDelete: () => { if (confirm('Delete this entry? The original stays in the audit trail.')) { const r = deleteEntry(state, editing.id, ctx.actorId()); if (r.ok) { ctx.toast('Entry deleted.'); close(); } else ctx.toast(r.issues[0].msg, true); } } });
+    root.append(h('div', { class: 'sheet-wrap', onClick: (ev) => { if (ev.target === ev.currentTarget) close(); } }, h('div', { class: 'sheet' }, form)));
   }
 
   // totals by category for the week
