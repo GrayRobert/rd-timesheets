@@ -100,7 +100,7 @@ export function timeView(ctx) {
   const close = () => { ctx.ui.draft = null; ctx.ui.editing = null; ctx.ui.manual = false; ctx.ui.draftNote = ''; ctx.commit(); };
   if (editing || ctx.ui.draft || ctx.ui.manual) {
     let form;
-    if (editing) form = entryForm(ctx, { ...editing }, { onSaved: close, onCancel: close });
+    if (editing) form = entryForm(ctx, { ...editing }, { onSaved: close, onCancel: close, onDelete: () => { if (confirm('Delete this entry? The original stays in the audit trail.')) { const r = deleteEntry(state, editing.id, ctx.actorId()); if (r.ok) { ctx.toast('Entry deleted.'); close(); } else ctx.toast(r.issues[0].msg, true); } } });
     else {
       const draft = ctx.ui.draft || { person: actor.id, date: ctx.ui.date || today, ...defaultTimes(), projectId: '', itemKey: '', description: '', source: 'manual' };
       form = entryForm(ctx, draft, { onSaved: close, onCancel: close, title: ctx.ui.draft ? 'Review and save' : 'Add time manually' });
@@ -147,7 +147,7 @@ function entryRow(ctx, e, actor) {
       !locked && !e.leaveId ? h('button', { class: 'danger', onClick: () => { if (confirm('Delete this entry? The original stays in the audit trail.')) { const r = deleteEntry(ctx.state, e.id, ctx.actorId()); if (r.ok) ctx.commit(); } } }, 'Delete') : null,
       locked ? h('span', { class: 'muted pad' }, `Period ${per.status}`) : null));
   return h('li', { class: `entry cat-${d.category}` },
-    h('div', { class: 'main' },
+    h('div', { class: `main${!locked && !e.leaveId ? ' tap' : ''}`, onClick: !locked && !e.leaveId ? () => { ctx.ui.editing = e.id; ctx.rerender(); } : null },
       h('div', { class: 'ed' }, e.description || (d.project ? d.project.name : '(no description)')),
       h('div', { class: 'ep' }, h('span', { class: 'dotp' }), `${d.project ? d.project.name : '?'}${e.itemKey ? ` / ${e.itemKey}` : ''}`, ' ', chip(d.tag, d.pending ? 'warn' : d.category), d.billable ? chip('billable') : null, locked ? chip(per.status, 'info') : null),
       e.override ? h('div', { class: 'muted' }, `Reason: ${e.override}`) : null),
