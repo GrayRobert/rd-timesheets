@@ -2,6 +2,8 @@
 
 Time tracking for small software teams who claim the Irish R&D tax credit.
 
+Open the live app: https://grayrobert.github.io/rd-timesheets/
+
 > Status: early skeleton. Nothing here is production ready, and nothing here is tax advice.
 
 ## What it is
@@ -54,7 +56,7 @@ python3 -m http.server 8000
 
 Then open http://localhost:8000. It is plain ES modules, no build step. Run the tests with `node --test`.
 
-On a phone: serve it from a computer on the same network and open that address, or enable GitHub Pages once the repo is public.
+On a phone: serve it from a computer on the same network and open that address.
 
 ## Disclaimer
 
